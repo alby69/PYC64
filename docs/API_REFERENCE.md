@@ -9,9 +9,11 @@ Complete reference for PYC64's TypeScript compiler API, HTTP REST endpoints, and
 | Function | Module | Description |
 |---|---|---|
 | `compileSource(src)` | `compiler.ts` | Runs lexer, parser, optimizer, and BASIC generator; returns `CompileResult`. |
-| `compileToPrg(src, options?)` | `compiler.ts` | Plans memory (respecting `reservedZp` & `engineManifest`), generates 6502 code, links runtime, and returns `{ prg: Uint8Array \| null, result }`. |
-| `runPipeline(src, options?)` | `engine.ts` | Full pipeline returning `EngineResult` (`.prg`, BASIC code, listing, labels, `.sym`, metrics, diagnostics, optional 6502 simulation). |
+| `compileToPrg(src, options?)` | `compiler.ts` | Plans memory (respecting `reservedZp` & `engineManifest`), generates 6502 code, links runtime/engine symbols, and returns `{ prg: Uint8Array \| null, result }`. |
+| `runPipeline(src, options?)` | `engine.ts` | Full pipeline returning `EngineResult` (`.prg`, BASIC code, ACME `.asm`, listing, 1:1 `source_map`, labels, `.sym`, `external_imports`, metrics, diagnostics, optional 6502 simulation). |
 | `processSdkRequest(payload)` | `engine.ts` | Processes JSON SDK/LLM/Engine compile requests and returns the structured JSON response. |
+| `createC64GameEnginePreset(syms?)` | `c64EngineBridge.ts` | Builds the 43-routine `EngineManifest` (core `engine_api_*` + extended Level-3 modules) and ZP/RAM reservation map. |
+| `convertPngToC64Sprite` / `convertTiledMapToRle` / `convertMelodyToSidData` | `assetPipeline.ts` | Converts PNG/grid sprites (64B), Tiled JSON/matrices (RLE), and note sequences (PAL SID triplets) into `.c64` arrays and ACME `!byte` blocks. |
 
 ---
 
@@ -24,10 +26,10 @@ Returns `{ "status": "ok" }`.
 Returns `{ "status": "healthy", "compiled_count": number, "average_compile_time_ms": number }`.
 
 ### `POST /compile`
-SDK/Agent JSON endpoint accepting `source_code`, `options` (`generate_symbols`, `simulate`, `sim_max_steps`, `engine_manifest`, `reserved_zp`, `engine_ram_start`), and `context`. Returns `{ version, status, artifacts, metrics, diagnostics }`.
+SDK/Agent JSON endpoint accepting `source_code`, `options` (`generate_symbols`, `simulate`, `sim_max_steps`, `engine_mode`, `engine_manifest`, `engine_symbols`, `engine_binary_base64`, `engine_load_addr`, `reserved_zp`, `engine_ram_start`), and `context`. Returns `{ version, status, artifacts, metrics, diagnostics }`.
 
 ### `POST /api/ide/compile`
-IDE endpoint returning `{ success, prg_base64, prg_size, basic_code, listing, labels, symbols, hex_lines, metrics, diagnostics }`.
+IDE endpoint returning `{ success, prg_base64, prg_size, basic_code, acme_asm, listing, source_map, labels, symbols, external_imports, hex_lines, metrics, diagnostics }`.
 
 ### `GET /api/engine/memory-map` · `GET /api/engine/bridge`
 Returns the shared memory contract (`docs/engine_memory_map.json`), `C64GameEngine` module inventory, ABI presets, and Level-3 `.c64` DSL wrappers.

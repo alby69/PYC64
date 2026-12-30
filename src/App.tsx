@@ -17,17 +17,19 @@ import { DashboardView } from './components/DashboardView';
 import { FileBrowserModal, WorkspaceFile } from './components/FileBrowserModal';
 import { AboutModal } from './components/AboutModal';
 import type { Diagnostic, HexLine } from './compiler/engine';
-import type { ListingEntry } from './compiler/types';
+import type { ListingEntry, SourceMapEntry } from './compiler/types';
 
 type ActiveScreen = 'editor' | 'simulator' | 'dashboard';
-type OutputTab = 'basic' | 'listing' | 'hex' | 'symbols';
+type OutputTab = 'basic' | 'listing' | 'acme' | 'sourcemap' | 'hex' | 'symbols';
 
 interface CompileApiResponse {
   success: boolean;
   prg_base64: string | null;
   prg_size: number;
   basic_code: string;
+  acme_asm: string;
   listing: ListingEntry[];
+  source_map: SourceMapEntry[];
   labels: Record<string, number>;
   symbols: string;
   hex_lines: HexLine[];
@@ -85,6 +87,7 @@ export function App() {
   const [cursorPos, setCursorPos] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
 
   const [compiling, setCompiling] = useState<boolean>(false);
+  const [engineMode, setEngineMode] = useState<boolean>(false);
   const [compileResult, setCompileResult] = useState<CompileApiResponse | null>(null);
   const [prgBytes, setPrgBytes] = useState<Uint8Array | null>(null);
 
@@ -104,25 +107,32 @@ export function App() {
     }, 2600);
   }, []);
 
-  const compileSource = useCallback(async (codeToCompile: string) => {
-    setCompiling(true);
-    try {
-      const resp = await fetch('/api/ide/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_code: codeToCompile }),
-      });
-      const data: CompileApiResponse = await resp.json();
-      setCompileResult(data);
-      setPrgBytes(decodeBase64ToUint8Array(data.prg_base64));
-      return data;
-    } catch (err: any) {
-      showToast(`Compile request failed: ${err?.message || 'network error'}`);
-      return null;
-    } finally {
-      setCompiling(false);
-    }
-  }, [showToast]);
+  const compileSource = useCallback(
+    async (codeToCompile: string, overrideEngineMode?: boolean) => {
+      const useEngine = overrideEngineMode ?? engineMode;
+      setCompiling(true);
+      try {
+        const resp = await fetch('/api/ide/compile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_code: codeToCompile,
+            options: { engine_mode: useEngine },
+          }),
+        });
+        const data: CompileApiResponse = await resp.json();
+        setCompileResult(data);
+        setPrgBytes(decodeBase64ToUint8Array(data.prg_base64));
+        return data;
+      } catch (err: any) {
+        showToast(`Compile request failed: ${err?.message || 'network error'}`);
+        return null;
+      } finally {
+        setCompiling(false);
+      }
+    },
+    [engineMode, showToast]
+  );
 
   const fetchFiles = useCallback(async () => {
     try {
@@ -205,12 +215,14 @@ export function App() {
   };
 
   const handleSelectFile = (file: WorkspaceFile) => {
+    const isEngineDemo = file.content.includes('engine_api_');
     setCurrentFile(file.name);
     setSource(file.content);
     setDirty(false);
+    setEngineMode(isEngineDemo);
     setCursorPos({ line: 1, col: 1 });
     setShowFileBrowser(false);
-    compileSource(file.content);
+    compileSource(file.content, isEngineDemo);
   };
 
   const handleDeleteFile = async (name: string) => {
@@ -257,6 +269,23 @@ export function App() {
     const base = currentFile.replace(/\.(c64|asm)$/i, '') || 'program';
     a.href = url;
     a.download = `${base.split('/').pop()}.bas`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadAsm = () => {
+    if (!compileResult?.acme_asm) {
+      showToast('No ACME assembly output available');
+      return;
+    }
+    const blob = new Blob([compileResult.acme_asm], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const base = currentFile.replace(/\.(c64|asm)$/i, '') || 'program';
+    a.href = url;
+    a.download = `${base.split('/').pop()}.asm`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -359,6 +388,7 @@ export function App() {
       <DashboardView
         metrics={compileResult?.metrics ?? {}}
         diagnostics={diagnostics}
+        sourceMap={compileResult?.source_map ?? []}
         onBack={() => setScreen('editor')}
       />
     );
@@ -418,6 +448,21 @@ export function App() {
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
+            onClick={() => {
+              const next = !engineMode;
+              setEngineMode(next);
+              compileSource(source, next);
+            }}
+            className={`flex items-center gap-1 px-2.5 py-1 text-xs border rounded cursor-pointer ${
+              engineMode
+                ? 'bg-[#8957e5]/30 border-[#a371f7] text-[#d2a8ff] font-semibold'
+                : 'bg-[#21262d] hover:bg-[#30363d] border-[#30363d] text-[#8b949e]'
+            }`}
+            title="Toggle C64GameEngine ABI & reserved ZP ($02-$1F)"
+          >
+            Engine ABI: {engineMode ? 'ON' : 'OFF'}
+          </button>
+          <button
             onClick={handleOpenSimulator}
             className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] rounded cursor-pointer"
             title="Run in 6502 Simulator (Ctrl+R)"
@@ -438,6 +483,14 @@ export function App() {
             title="Download compiled Commodore 64 .PRG binary"
           >
             <Download className="w-3.5 h-3.5" /> .PRG
+          </button>
+          <button
+            onClick={handleDownloadAsm}
+            disabled={!compileResult?.acme_asm}
+            className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#21262d] hover:bg-[#30363d] disabled:opacity-40 border border-[#30363d] rounded cursor-pointer"
+            title="Download ACME-compatible .ASM listing"
+          >
+            <Download className="w-3.5 h-3.5" /> .ASM
           </button>
           <button
             onClick={handleDownloadBas}
@@ -515,6 +568,8 @@ export function App() {
                 [
                   { id: 'basic', label: 'BASIC V2' },
                   { id: 'listing', label: '6502 Listing' },
+                  { id: 'acme', label: 'ACME .ASM' },
+                  { id: 'sourcemap', label: 'Source Map' },
                   { id: 'hex', label: 'PRG Hex' },
                   { id: 'symbols', label: 'Symbols' },
                 ] as const
@@ -548,6 +603,31 @@ export function App() {
             )}
             {outputTab === 'listing' && (
               <pre className="whitespace-pre text-[#c9d1d9]">{listingText}</pre>
+            )}
+            {outputTab === 'acme' && (
+              <pre className="whitespace-pre text-[#7ee787]">
+                {compileResult?.acme_asm || '; Compile to view ACME 6502 assembly'}
+              </pre>
+            )}
+            {outputTab === 'sourcemap' && (
+              <pre className="whitespace-pre text-[#ffa657]">
+                {compileResult?.source_map?.length
+                  ? compileResult.source_map
+                      .map(
+                        (m) =>
+                          `L${String(m.source_line).padEnd(4, ' ')}  $${m.start_addr
+                            .toString(16)
+                            .toUpperCase()
+                            .padStart(4, '0')}-$${m.end_addr
+                            .toString(16)
+                            .toUpperCase()
+                            .padStart(4, '0')}  ${String(m.bytes).padStart(3, ' ')} B  ${String(
+                            m.instructions
+                          ).padStart(2, ' ')} insns  ~${m.estimated_cycles} cyc`
+                      )
+                      .join('\n')
+                  : '; No source map entries'}
+              </pre>
             )}
             {outputTab === 'hex' && (
               <pre className="whitespace-pre text-[#a5d6ff]">{hexText}</pre>

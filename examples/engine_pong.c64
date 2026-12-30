@@ -1,0 +1,51 @@
+# PYC64 + C64GameEngine Proof of Concept: Pong
+# Compile with Engine Bridge enabled (reserves $02-$1F and maps engine_api_* ABI)
+
+paddle_x: byte = 128
+ball_x: byte = 120
+ball_y: byte = 100
+vx: byte = 1
+vy: byte = 1
+score: word = 0
+joy: byte = 255
+
+def main():
+    asm_call("engine_api_vic_init")
+    asm_call("engine_api_vic_set_border", 14)
+    asm_call("engine_api_vic_set_bg", 6)
+    asm_call("engine_api_vic_clear_screen")
+    asm_call("engine_api_sid_init")
+    asm_call("engine_api_sprite_init")
+    asm_call("engine_api_input_init")
+    asm_call("engine_api_sprite_enable", 0)
+    asm_call("engine_api_sprite_enable", 1)
+
+    while True:
+        joy = peek($DC00)
+        if (joy & 4) == 0 and paddle_x > 24:
+            paddle_x = paddle_x - 3
+        if (joy & 8) == 0 and paddle_x < 216:
+            paddle_x = paddle_x + 3
+
+        ball_x = ball_x + vx
+        ball_y = ball_y + vy
+
+        if ball_x <= 24 or ball_x >= 230:
+            vx = 255 - vx + 1
+            asm_call("engine_api_sid_play_sfx", 0)
+        if ball_y <= 50:
+            vy = 255 - vy + 1
+            asm_call("engine_api_sid_play_sfx", 0)
+        if ball_y >= 210 and ball_x >= paddle_x:
+            if ball_x <= paddle_x + 24:
+                vy = 255 - vy + 1
+                score = score + 1
+                asm_call("engine_api_sid_play_sfx", 2)
+
+        if ball_y >= 240:
+            ball_x = 120
+            ball_y = 100
+
+        asm_call("engine_api_sprite_move", 0, paddle_x, 214)
+        asm_call("engine_api_sprite_move", 1, ball_x, ball_y)
+        asm_call("engine_api_vic_wait_raster", 250)

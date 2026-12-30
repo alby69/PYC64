@@ -1,0 +1,54 @@
+# PYC64 + C64GameEngine Proof of Concept: Raccogli (Collect)
+# Compile with Engine Bridge enabled (reserves $02-$1F and maps engine_api_* ABI)
+
+player_x: byte = 160
+player_y: byte = 120
+coin_x: byte = 90
+coin_y: byte = 100
+score: word = 0
+joy: byte = 255
+dx: byte = 0
+dy: byte = 0
+
+def init_game():
+    asm_call("engine_api_vic_init")
+    asm_call("engine_api_vic_set_border", 0)
+    asm_call("engine_api_vic_set_bg", 6)
+    asm_call("engine_api_vic_clear_screen")
+    asm_call("engine_api_sid_init")
+    asm_call("engine_api_sprite_init")
+    asm_call("engine_api_input_init")
+    asm_call("engine_api_sprite_enable", 0)
+    asm_call("engine_api_sprite_enable", 1)
+
+def main():
+    init_game()
+    while True:
+        joy = peek($DC00)
+        if (joy & 4) == 0:
+            if player_x > 24:
+                player_x = player_x - 2
+        if (joy & 8) == 0:
+            if player_x < 230:
+                player_x = player_x + 2
+        if (joy & 1) == 0:
+            if player_y > 50:
+                player_y = player_y - 2
+        if (joy & 2) == 0:
+            if player_y < 220:
+                player_y = player_y + 2
+
+        asm_call("engine_api_sprite_move", 0, player_x, player_y)
+        asm_call("engine_api_sprite_move", 1, coin_x, coin_y)
+
+        dx = player_x - coin_x
+        dy = player_y - coin_y
+        if dx < 12 and dy < 12:
+            score = score + 10
+            asm_call("engine_api_sid_play_sfx", 1)
+            coin_x = (coin_x + 47) & 127
+            coin_x = coin_x + 48
+            asm_call("engine_api_text_gotoxy", 0, 0)
+            print(score)
+
+        asm_call("engine_api_vic_wait_raster", 250)

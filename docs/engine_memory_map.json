@@ -1,26 +1,47 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "version": "1.0",
-  "description": "Shared memory reservation contract between PYC64 compiler and C64GameEngine ASM runtime",
+  "version": "2.0",
+  "source": "alby69/C64GameEngine (engine/engine_api.inc + docs/memory_map.md)",
+  "description": "Shared memory reservation and ABI contract between PYC64 and C64GameEngine",
   "pyc64": {
     "prg_load_addr": 2049,
     "prg_load_hex": "$0801",
     "code_start_addr": 2061,
     "code_start_hex": "$080D",
-    "zp_pool_start": 2,
-    "zp_pool_end": 139,
+    "standalone_zp_start": 2,
+    "standalone_zp_end": 139,
+    "engine_mode_game_zp_start": 32,
+    "engine_mode_game_zp_end": 127,
     "scratch_zp": [251, 252, 253, 254]
   },
-  "engine_defaults": {
-    "engine_ram_start": 49152,
-    "engine_ram_start_hex": "$C000",
-    "engine_ram_end": 53247,
-    "engine_ram_end_hex": "$CFFF",
-    "reserved_zp": [],
+  "c64_game_engine": {
+    "engine_api_ver": 1,
+    "engine_zp_start": 2,
+    "engine_zp_end": 31,
+    "engine_zp_hex": "$02-$1F",
+    "engine_abs_ram_start": 768,
+    "engine_abs_ram_end": 939,
+    "engine_abs_ram_hex": "$0300-$03AB",
+    "engine_code_start": 2067,
+    "engine_code_end": 6143,
+    "engine_code_hex": "$0813-$17FF",
+    "game_code_start": 6144,
+    "game_code_hex": "$1800",
+    "sprite_data_start": 8192,
+    "sprite_data_end": 11007,
+    "sprite_data_hex": "$2000-$2AFF",
+    "extended_buffers_start": 49152,
+    "extended_buffers_end": 51240,
+    "extended_buffers_hex": "$C000-$C828",
+    "reserved_zp": [
+      2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+      18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    ],
     "abi": {
+      "version": 3,
       "byte_regs": ["A", "X", "Y"],
       "word_zp_slots": ["FBFC", "FDFE"],
-      "note": "Caller-saved scratch ZP $FB-$FE; engine must preserve stack pointer."
+      "engine_16bit_ptr_note": "v3 ABI passes 16-bit pointers via A=<lo, X=>hi (text_print uses A=>hi, X=<lo)"
     }
   }
 }

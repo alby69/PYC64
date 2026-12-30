@@ -1,5 +1,6 @@
 import { compileToPrg, analyzeAst } from './compiler';
-import { CompileOptions, ExternalImportRecord, ListingEntry } from './types';
+import { CompileOptions, ExternalImportRecord, ListingEntry, SourceMapEntry } from './types';
+import { createC64GameEnginePreset } from './c64EngineBridge';
 import { C64Simulator, SimHistoryEntry } from '../sim/sim6502';
 
 export interface Diagnostic {
@@ -17,7 +18,9 @@ export interface EngineResult {
   success: boolean;
   prg: Uint8Array | null;
   basic_code: string;
+  acme_asm: string;
   listing: ListingEntry[];
+  source_map: SourceMapEntry[];
   labels: Record<string, number>;
   symbols: string;
   external_imports: ExternalImportRecord[];
@@ -48,12 +51,19 @@ export function hexDump(data: Uint8Array, addr = 0x0801, width = 16): HexLine[] 
   return lines;
 }
 
-export function runPipeline(source: string, options: CompileOptions = {}): EngineResult {
+export function runPipeline(source: string, rawOptions: CompileOptions = {}): EngineResult {
+  const options: CompileOptions = { ...rawOptions };
+  if (options.engine_mode && !options.engine_manifest) {
+    options.engine_manifest = createC64GameEnginePreset(options.engine_symbols || {});
+  }
+
   const res: EngineResult = {
     success: false,
     prg: null,
     basic_code: '',
+    acme_asm: '',
     listing: [],
+    source_map: [],
     labels: {},
     symbols: '',
     external_imports: [],
@@ -113,12 +123,17 @@ export function runPipeline(source: string, options: CompileOptions = {}): Engin
     const builder = result.builder;
     if (builder) {
       res.listing = builder.e.listing;
+      res.acme_asm = builder.toAcmeAsm();
+      res.source_map = builder.e.buildSourceMap();
       res.external_imports = builder.externalImports || [];
       res.metrics.prg_end_addr = builder.prgEndAddr;
       res.metrics.external_imports_count = res.external_imports.length;
       res.metrics.unresolved_imports_count = res.external_imports.filter(
         (imp) => imp.status === 'unresolved'
       ).length;
+      const totalCycles = res.source_map.reduce((acc, m) => acc + m.estimated_cycles, 0);
+      res.metrics.total_estimated_cycles = totalCycles;
+      res.metrics.pal_frame_budget_pct = Number(((totalCycles / 19656) * 100).toFixed(2));
 
       const engineRamStart =
         options.engine_ram_start ??
@@ -245,6 +260,8 @@ export function processSdkRequest(requestPayload: string | Record<string, any>) 
         : btoa(binary);
     response.artifacts.prg_base64 = prgBase64;
     response.artifacts.basic_code = engineRes.basic_code;
+    response.artifacts.acme_asm = engineRes.acme_asm;
+    response.artifacts.source_map = engineRes.source_map;
     if (engineRes.symbols) response.artifacts.symbols = engineRes.symbols;
     if (engineRes.simulation_output) response.artifacts.simulation_output = engineRes.simulation_output;
     if (engineRes.external_imports.length > 0) {

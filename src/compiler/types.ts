@@ -269,6 +269,17 @@ export interface ListingEntry {
   isData?: boolean;
   isLabel?: boolean;
   labelName?: string;
+  sourceLine?: number;
+  cycles?: number;
+}
+
+export interface SourceMapEntry {
+  source_line: number;
+  start_addr: number;
+  end_addr: number;
+  bytes: number;
+  estimated_cycles: number;
+  instructions: number;
 }
 
 export type AbiSlot = 'A' | 'X' | 'Y' | 'FB' | 'FC' | 'FD' | 'FE' | 'FBFC' | 'FDFE';
@@ -304,4 +315,8 @@ export interface CompileOptions {
   reserved_zp?: number[];
   engine_ram_start?: number;
   engine_manifest?: EngineManifest;
+  engine_mode?: boolean;
+  engine_symbols?: Record<string, number>;
+  engine_binary_base64?: string;
+  engine_load_addr?: number;
 }

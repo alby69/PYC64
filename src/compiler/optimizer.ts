@@ -86,6 +86,20 @@ export function foldConstants(node: ASTNode | null): ASTNode | null {
           return { k: 'Literal', value: res, kind, _type: node._type || kind, raw: String(res) };
         }
       }
+    } else if (node.right?.k === 'Literal' && typeof node.right.value === 'number') {
+      const rval = node.right.value;
+      if ((node.op === '+' || node.op === '-') && rval === 0) return node.left;
+      if (node.op === '*' && rval === 1) return node.left;
+      if (node.op === '*' && rval === 0) {
+        return { k: 'Literal', value: 0, kind: 'int', _type: node._type || 'int', raw: '0' };
+      }
+    } else if (node.left?.k === 'Literal' && typeof node.left.value === 'number') {
+      const lval = node.left.value;
+      if (node.op === '+' && lval === 0) return node.right;
+      if (node.op === '*' && lval === 1) return node.right;
+      if (node.op === '*' && lval === 0) {
+        return { k: 'Literal', value: 0, kind: 'int', _type: node._type || 'int', raw: '0' };
+      }
     }
   } else if (node.k === 'UnaryOp') {
     node.operand = foldConstants(node.operand);
@@ -227,6 +241,9 @@ function simplifyConditionals(node: ASTNode | null): ASTNode | null {
       if (ns) {
         if (ns.k === 'Block') newStmts.push(...(ns.stmts || []));
         else newStmts.push(ns);
+        if (ns.k === 'Return' || ns.k === 'Break' || ns.k === 'Continue') {
+          break;
+        }
       }
     }
     node.stmts = newStmts;

@@ -37,12 +37,72 @@ export class PRGBuilder {
       this.emitRuntime();
       this.emitBss();
       this.fixupErrs = this.e.resolveFixups();
+      this.linkExternalSymbols();
       this.prgEndAddr = PRG_CODE_OFFSET + this.e.here();
+      this.validateEngineBinaryLayout();
       this.built = true;
     } catch (err: any) {
       this.fixupErrs.push(`Build error: ${err?.message || String(err)}`);
     }
     return this;
+  }
+
+  private linkExternalSymbols(): void {
+    const syms = this.compileOptions.engine_symbols;
+    if (!syms) return;
+    for (const imp of this.externalImports) {
+      if (imp.status === 'resolved') continue;
+      const addr = syms[imp.symbol] ?? syms[imp.symbol.replace(/^engine_api_/, '')];
+      if (typeof addr === 'number') {
+        const target = addr & 0xffff;
+        this.e.buf[imp.callSiteOffset + 1] = target & 0xff;
+        this.e.buf[imp.callSiteOffset + 2] = (target >> 8) & 0xff;
+        imp.resolvedAddr = target;
+        imp.status = 'resolved';
+        for (const le of this.e.listing) {
+          if (le.addr === imp.callSiteAddr && le.mnem === 'JSR') {
+            le.bytes[1] = target & 0xff;
+            le.bytes[2] = (target >> 8) & 0xff;
+            le.op = `$${target.toString(16).toUpperCase().padStart(4, '0')}`;
+            le.comment = `engine ${imp.symbol}`;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private decodeEngineBinary(): { loadAddr: number; payload: Uint8Array } | null {
+    const b64 = this.compileOptions.engine_binary_base64;
+    if (!b64) return null;
+    let raw: Uint8Array;
+    if (typeof Buffer !== 'undefined') {
+      raw = Uint8Array.from(Buffer.from(b64, 'base64'));
+    } else {
+      const bin = atob(b64);
+      raw = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
+    }
+    if (typeof this.compileOptions.engine_load_addr === 'number') {
+      return { loadAddr: this.compileOptions.engine_load_addr & 0xffff, payload: raw };
+    }
+    if (raw.length >= 2) {
+      const prgLoad = raw[0] | (raw[1] << 8);
+      return { loadAddr: prgLoad, payload: raw.slice(2) };
+    }
+    return null;
+  }
+
+  private validateEngineBinaryLayout(): void {
+    const eng = this.decodeEngineBinary();
+    if (!eng || eng.payload.length === 0) return;
+    const engStart = eng.loadAddr;
+    const engEnd = engStart + eng.payload.length;
+    if (engStart < this.prgEndAddr && engEnd > PRG_LOAD_ADDR) {
+      this.fixupErrs.push(
+        `Memory overlap: PYC64 PRG ($0801-$${this.prgEndAddr.toString(16).toUpperCase()}) overlaps linked engine binary ($${engStart.toString(16).toUpperCase()}-$${engEnd.toString(16).toUpperCase()})`
+      );
+    }
   }
 
   private emitStartup(): void {
@@ -224,13 +284,40 @@ export class PRGBuilder {
     }
   }
 
+  toAcmeAsm(): string {
+    return this.e.toAcmeAsm({
+      engineMode: Boolean(this.compileOptions.engine_mode || this.compileOptions.engine_manifest),
+    });
+  }
+
   toPrg(): Uint8Array {
     const code = this.e.toBytes();
-    const prg = new Uint8Array(2 + this.STUB.length + code.length);
-    prg[0] = PRG_LOAD_ADDR & 0xff;
-    prg[1] = (PRG_LOAD_ADDR >> 8) & 0xff;
-    for (let i = 0; i < this.STUB.length; i++) prg[2 + i] = this.STUB[i];
-    for (let i = 0; i < code.length; i++) prg[2 + this.STUB.length + i] = code[i];
+    const eng = this.decodeEngineBinary();
+    if (!eng || eng.payload.length === 0) {
+      const prg = new Uint8Array(2 + this.STUB.length + code.length);
+      prg[0] = PRG_LOAD_ADDR & 0xff;
+      prg[1] = (PRG_LOAD_ADDR >> 8) & 0xff;
+      for (let i = 0; i < this.STUB.length; i++) prg[2 + i] = this.STUB[i];
+      for (let i = 0; i < code.length; i++) prg[2 + this.STUB.length + i] = code[i];
+      return prg;
+    }
+
+    const pycEnd = PRG_CODE_OFFSET + code.length;
+    const engStart = eng.loadAddr;
+    const engEnd = engStart + eng.payload.length;
+    const minAddr = Math.min(PRG_LOAD_ADDR, engStart);
+    const maxAddr = Math.max(pycEnd, engEnd);
+    const imageSize = maxAddr - minAddr;
+    const prg = new Uint8Array(2 + imageSize);
+    prg[0] = minAddr & 0xff;
+    prg[1] = (minAddr >> 8) & 0xff;
+
+    const stubOffset = PRG_LOAD_ADDR - minAddr;
+    for (let i = 0; i < this.STUB.length; i++) prg[2 + stubOffset + i] = this.STUB[i];
+    const codeOffset = PRG_CODE_OFFSET - minAddr;
+    for (let i = 0; i < code.length; i++) prg[2 + codeOffset + i] = code[i];
+    const engOffset = engStart - minAddr;
+    for (let i = 0; i < eng.payload.length; i++) prg[2 + engOffset + i] = eng.payload[i];
     return prg;
   }
 }

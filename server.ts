@@ -3,6 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processSdkRequest, runPipeline, hexDump } from './src/compiler/engine.js';
+import {
+  C64_GAME_ENGINE_MODULES,
+  C64_GAME_ENGINE_ROUTINES,
+  createC64GameEnginePreset,
+  generateC64DslWrappers,
+} from './src/compiler/c64EngineBridge.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -86,7 +92,9 @@ async function startServer() {
       prg_base64: engineRes.prg ? Buffer.from(engineRes.prg).toString('base64') : null,
       prg_size: engineRes.metrics.binary_size_bytes || 0,
       basic_code: engineRes.basic_code,
+      acme_asm: engineRes.acme_asm,
       listing: engineRes.listing,
+      source_map: engineRes.source_map,
       labels: engineRes.labels,
       symbols: engineRes.symbols,
       external_imports: engineRes.external_imports,
@@ -105,6 +113,17 @@ async function startServer() {
     } catch {
       res.status(404).json({ error: 'Engine memory map contract not found' });
     }
+  });
+
+  // C64GameEngine module inventory, ABI preset & Level-3 DSL wrappers
+  app.get('/api/engine/bridge', (_req, res) => {
+    const preset = createC64GameEnginePreset();
+    res.json({
+      modules: C64_GAME_ENGINE_MODULES,
+      routines: C64_GAME_ENGINE_ROUTINES,
+      manifest: preset,
+      dsl_wrappers_c64: generateC64DslWrappers(preset),
+    });
   });
 
   // Workspace file browser endpoints

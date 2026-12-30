@@ -96,6 +96,7 @@ export class CodeGenerator {
 
   genFunc(f: ASTNode): void {
     this.curFunc = f;
+    if (f.line) this.e.currentSourceLine = f.line;
     this.e.label(f.name);
     this.emitBlock(f.body);
     const stmts = f.body?.stmts || [];
@@ -113,6 +114,9 @@ export class CodeGenerator {
 
   emitStmt(s: ASTNode | null): void {
     if (!s) return;
+    if (typeof s.line === 'number' && s.line > 0) {
+      this.e.currentSourceLine = s.line;
+    }
     if (s.k === 'ExprStmt') {
       this.emitStmt(s.expr);
       return;
@@ -880,10 +884,20 @@ export class CodeGenerator {
     const slots: AbiSlot[] = routine?.params?.length ? routine.params : ['A', 'X', 'Y'];
     this.emitAbiArgs(callArgs, slots);
 
+    const resolvedFromSymbols =
+      this.compileOptions.engine_symbols?.[symbol] ??
+      this.compileOptions.engine_symbols?.[symbol.replace(/^engine_api_/, '')];
+    const finalAddr =
+      typeof routine?.addr === 'number'
+        ? routine.addr
+        : typeof resolvedFromSymbols === 'number'
+        ? resolvedFromSymbols
+        : null;
+
     const callSiteOffset = this.e.here();
     const callSiteAddr = this.e.addr();
-    if (typeof routine?.addr === 'number') {
-      const addr = routine.addr & 0xffff;
+    if (finalAddr !== null) {
+      const addr = finalAddr & 0xffff;
       this.externalImports.push({
         symbol,
         resolvedAddr: addr,

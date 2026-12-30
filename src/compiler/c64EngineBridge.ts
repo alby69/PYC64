@@ -63,11 +63,59 @@ export const C64_GAME_ENGINE_ROUTINES: Record<string, EngineRoutineSpec> = {
   engine_api_text_print: { params: ['A', 'X'], description: 'Print 0-terminated string (A=hi, X=lo)' },
 };
 
+/**
+ * Extended Level-3 C64GameEngine module routines (sprite_mux, tilemap, collision, object_pool, music_player)
+ */
+export const C64_GAME_ENGINE_EXTENDED_ROUTINES: Record<string, EngineRoutineSpec> = {
+  // sprite_mux (ENGINE_USE_SPRITE_MUX = 1, up to 24 virtual sprites at $C000-$C10D)
+  mux_init: { params: [], description: 'Initialize 24-sprite raster multiplexer and install IRQ handler' },
+  mux_begin_frame: { params: [], description: 'Reset virtual sprite queue (MUX_VCOUNT = 0)' },
+  mux_add_sprite: { params: ['A', 'Y'], description: 'Queue virtual sprite (ZP_TMP_X/HI, ZP_TMP_Y, A=block, Y=color)' },
+  mux_publish: { params: [], description: 'Sort virtual sprites by Y and publish atomically to raster IRQ' },
+
+  // tilemap (ENGINE_USE_TILEMAP = 1, 40x25 screens & RLE decompression)
+  tilemap_draw_screen: { params: [], description: 'Copy 1000B chars (ZP_SRC) + 1000B colors (ZP_DST) to Screen/Color RAM' },
+  tilemap_unpack_rle: { params: [], description: 'Decompress [count, val], $00 RLE stream from (ZP_SRC) to (ZP_DST)' },
+  tilemap_set_lookup: { params: [], description: 'Store tile->char (ZP_SRC) and tile->color (ZP_DST) lookup pointers' },
+  tilemap_render_grid: { params: [], description: 'Render TILE_WIDTH x TILE_HEIGHT tile grid at (ZP_SRC) using lookup tables' },
+  tilemap_fill_row: { params: ['A', 'X', 'Y'], description: 'Fill 40-column row A with screen char X and color Y' },
+  tilemap_copy_row: { params: ['A'], description: 'Copy 40 bytes from (ZP_SRC) to Screen RAM row A' },
+  tilemap_plot: { params: ['A', 'X', 'Y'], description: 'Plot char A at col X, row Y with color ZP_ARG' },
+
+  // collision (ENGINE_USE_COLLISION = 1, AABB, toroidal, and $D01E/$D01F latch)
+  coll_poll_hw: { params: [], description: 'Latch VIC-II $D01E/$D01F collision registers into $0354/$0355' },
+  coll_sprite_hit: { params: ['A'], description: 'Check latched sprite-sprite collision for slot A (returns 1/0 in A)' },
+  coll_bg_hit: { params: ['A'], description: 'Check latched sprite-background collision for slot A (returns 1/0 in A)' },
+  coll_check_aabb: { params: ['A', 'X'], description: '8-bit AABB test (ZP_TMP_X/Y vs ZP_ARG/ARG2, A=halfW, X=halfH -> A=1/0)' },
+  coll_check_toroidal: { params: ['A'], description: 'Toroidal wrap-around box collision check (A=radius -> A=1/0)' },
+
+  // object_pool (ENGINE_USE_OBJECT_POOL = 1, 16 SoA entities integrated with sprite_mux)
+  pool_init: { params: ['A'], description: 'Initialize object pool capacity (1..16) and clear SoA arrays ($C140-$C1DF)' },
+  pool_spawn: { params: ['A', 'Y'], description: 'Spawn entity in pool (ZP_TMP_X/HI/Y, ZP_ARG=kind, ZP_ARG2=vx, A=blk, Y=col -> A=slot)' },
+  pool_despawn: { params: ['X'], description: 'Free entity slot X (0..15)' },
+  pool_set_updater: { params: ['A', 'X'], description: 'Register per-entity update callback (A=<addr, X=>addr)' },
+  pool_update_all: { params: [], description: 'Invoke registered updater callback for each active pool slot' },
+  pool_draw_all: { params: [], description: 'Queue all active pool entities into sprite_mux' },
+
+  // music_player (ENGINE_USE_MUSIC = 1, 50 Hz Voice 2 sequencer)
+  mus_init: { params: ['A', 'X', 'Y'], description: 'Init SID Voice 2 sequencer (A=speed, X=<track, Y=>track)' },
+  mus_start: { params: [], description: 'Start music sequencer from step 0' },
+  mus_stop: { params: [], description: 'Stop music sequencer and mute Voice 2' },
+  mus_tick: { params: [], description: 'Advance music sequencer by 1 frame (50 Hz)' },
+};
+
+export const C64_GAME_ENGINE_ALL_ROUTINES: Record<string, EngineRoutineSpec> = {
+  ...C64_GAME_ENGINE_ROUTINES,
+  ...C64_GAME_ENGINE_EXTENDED_ROUTINES,
+};
+
 export function createC64GameEnginePreset(
-  symbolTable: Record<string, number> = {}
+  symbolTable: Record<string, number> = {},
+  includeExtended = true
 ): EngineManifest {
+  const sourceRoutines = includeExtended ? C64_GAME_ENGINE_ALL_ROUTINES : C64_GAME_ENGINE_ROUTINES;
   const routines: Record<string, EngineRoutineSpec> = {};
-  for (const [name, spec] of Object.entries(C64_GAME_ENGINE_ROUTINES)) {
+  for (const [name, spec] of Object.entries(sourceRoutines)) {
     const shortName = name.replace(/^engine_api_/, '');
     const addr = symbolTable[name] ?? symbolTable[shortName];
     routines[name] = {
@@ -100,7 +148,7 @@ export function parseEngineSymbols(symText: string): Record<string, number> {
       map[viceMatch[2]] = parseInt(viceMatch[1], 16);
       continue;
     }
-    // ACME equate format: "engine_api_vic_init = $0813"
+    // ACME equate format: "engine_api_vic_init = $0813" (with optional trailing comment)
     const eqMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\$([0-9a-fA-F]{1,4})/);
     if (eqMatch) {
       map[eqMatch[1]] = parseInt(eqMatch[2], 16);
@@ -110,15 +158,115 @@ export function parseEngineSymbols(symText: string): Record<string, number> {
 }
 
 /**
- * Generate Level-3 PYC64 (.c64) DSL wrapper functions from an EngineManifest
+ * Generate Level-3 PYC64 (.c64) DSL wrapper functions & memory constants from an EngineManifest
  */
 export function generateC64DslWrappers(manifest: EngineManifest): string {
   const lines: string[] = [
     '# Auto-generated PYC64 Level-3 DSL Wrappers for C64GameEngine',
     '# Do not edit manually — regenerate from engine_api.inc / manifest',
     '',
+    '# C64GameEngine Shared RAM Constants (c64hw.inc)',
+    'MUX_VY: word = $C000',
+    'MUX_VX_LO: word = $C018',
+    'MUX_VX_HI: word = $C030',
+    'MUX_VCOUNT: word = $C108',
+    'MUX_FRM: word = $C10D',
+    'POOL_ACTIVE: word = $C140',
+    'POOL_X_LO: word = $C150',
+    'POOL_X_HI: word = $C160',
+    'POOL_Y: word = $C170',
+    'POOL_VX: word = $C180',
+    'POOL_VY: word = $C190',
+    'POOL_STATE: word = $C1A0',
+    'POOL_TIMER: word = $C1B0',
+    'POOL_ACTIVE_N: word = $0385',
+    'COLL_SPR_CACHE: word = $0354',
+    'COLL_BG_CACHE: word = $0355',
+    '',
   ];
+
+  const extendedSignatures: Record<string, { sig: string; body: string }> = {
+    mux_init: { sig: 'def dsl_mux_init():', body: '    mux_init()' },
+    mux_begin_frame: { sig: 'def dsl_mux_begin_frame():', body: '    mux_begin_frame()' },
+    mux_add_sprite: {
+      sig: 'def dsl_mux_add_sprite(x: word, y: byte, blk: byte, col: byte):',
+      body: '    mux_add_sprite(x, y, blk, col)',
+    },
+    mux_publish: { sig: 'def dsl_mux_publish():', body: '    mux_publish()' },
+    tilemap_draw_screen: {
+      sig: 'def dsl_tilemap_draw_screen(chars_ptr: word, colors_ptr: word):',
+      body: '    tilemap_draw_screen(chars_ptr, colors_ptr)',
+    },
+    tilemap_unpack_rle: {
+      sig: 'def dsl_tilemap_unpack_rle(rle_ptr: word, dst_ptr: word):',
+      body: '    tilemap_unpack_rle(rle_ptr, dst_ptr)',
+    },
+    tilemap_set_lookup: {
+      sig: 'def dsl_tilemap_set_lookup(chars_ptr: word, colors_ptr: word):',
+      body: '    tilemap_set_lookup(chars_ptr, colors_ptr)',
+    },
+    tilemap_render_grid: {
+      sig: 'def dsl_tilemap_render_grid(grid_ptr: word, width: byte, height: byte):',
+      body: '    tilemap_render_grid(grid_ptr, width, height)',
+    },
+    tilemap_fill_row: {
+      sig: 'def dsl_tilemap_fill_row(row: byte, ch: byte, col: byte):',
+      body: '    tilemap_fill_row(row, ch, col)',
+    },
+    tilemap_copy_row: {
+      sig: 'def dsl_tilemap_copy_row(row: byte, row_ptr: word):',
+      body: '    tilemap_copy_row(row, row_ptr)',
+    },
+    tilemap_plot: {
+      sig: 'def dsl_tilemap_plot(ch: byte, col: byte, row: byte, color: byte):',
+      body: '    tilemap_plot(ch, col, row, color)',
+    },
+    coll_poll_hw: { sig: 'def dsl_coll_poll_hw():', body: '    coll_poll_hw()' },
+    coll_sprite_hit: {
+      sig: 'def dsl_coll_sprite_hit(slot: byte) -> byte:',
+      body: '    return coll_sprite_hit(slot)',
+    },
+    coll_bg_hit: {
+      sig: 'def dsl_coll_bg_hit(slot: byte) -> byte:',
+      body: '    return coll_bg_hit(slot)',
+    },
+    coll_check_aabb: {
+      sig: 'def dsl_coll_check_aabb(x1: byte, y1: byte, x2: byte, y2: byte, half_w: byte, half_h: byte) -> byte:',
+      body: '    return coll_check_aabb(x1, y1, x2, y2, half_w, half_h)',
+    },
+    coll_check_toroidal: {
+      sig: 'def dsl_coll_check_toroidal(x1: byte, y1: byte, x2: byte, y2: byte, radius: byte) -> byte:',
+      body: '    return coll_check_toroidal(x1, y1, x2, y2, radius)',
+    },
+    pool_init: { sig: 'def dsl_pool_init(capacity: byte):', body: '    pool_init(capacity)' },
+    pool_spawn: {
+      sig: 'def dsl_pool_spawn(x: word, y: byte, kind: byte, vx: byte, blk: byte, col: byte) -> byte:',
+      body: '    return pool_spawn(x, y, kind, vx, blk, col)',
+    },
+    pool_despawn: { sig: 'def dsl_pool_despawn(slot: byte):', body: '    pool_despawn(slot)' },
+    pool_set_updater: {
+      sig: 'def dsl_pool_set_updater(fn_ptr: word):',
+      body: '    pool_set_updater(fn_ptr)',
+    },
+    pool_update_all: { sig: 'def dsl_pool_update_all():', body: '    pool_update_all()' },
+    pool_draw_all: { sig: 'def dsl_pool_draw_all():', body: '    pool_draw_all()' },
+    mus_init: {
+      sig: 'def dsl_mus_init(speed: byte, track_ptr: word):',
+      body: '    mus_init(speed, track_ptr)',
+    },
+    mus_start: { sig: 'def dsl_mus_start():', body: '    mus_start()' },
+    mus_stop: { sig: 'def dsl_mus_stop():', body: '    mus_stop()' },
+    mus_tick: { sig: 'def dsl_mus_tick():', body: '    mus_tick()' },
+  };
+
   for (const [name, spec] of Object.entries(manifest.routines || {})) {
+    if (spec.description) lines.push(`# ${spec.description}`);
+    if (extendedSignatures[name]) {
+      lines.push(extendedSignatures[name].sig);
+      lines.push(extendedSignatures[name].body);
+      lines.push('');
+      continue;
+    }
     const fnName = name.replace(/^engine_api_/, 'eng_');
     const slots = spec.params || [];
     const params = slots.map((slot, idx) => {
@@ -127,7 +275,6 @@ export function generateC64DslWrappers(manifest: EngineManifest): string {
       return `${pName}: ${pType}`;
     });
     const callArgs = [`"${name}"`, ...slots.map((_, idx) => `arg${idx}`)];
-    if (spec.description) lines.push(`# ${spec.description}`);
     lines.push(`def ${fnName}(${params.join(', ')}):`);
     lines.push(`    asm_call(${callArgs.join(', ')})`);
     lines.push('');

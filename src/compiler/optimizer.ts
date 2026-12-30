@@ -382,7 +382,7 @@ function eliminateUnusedGlobalsAndFuncs(program: ASTNode): ASTNode {
     const funcsToKeep: ASTNode[] = [];
     const currentUsedFuncs = new Set<string>();
     for (const f of program.funcs || []) {
-      if (f.name === 'main' || usedFuncs.has(f.name)) {
+      if (f.name === 'main' || usedFuncs.has(f.name) || usedVars.has(f.name)) {
         collectUsedSymbols(f.body, usedVars, currentUsedFuncs);
         funcsToKeep.push(f);
       }

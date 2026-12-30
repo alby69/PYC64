@@ -28,6 +28,7 @@ export class Lexer {
   errors: CompilerErrorItem[] = [];
   indentStack: number[] = [0];
   atStartOfLine = true;
+  bracketDepth = 0;
 
   constructor(src: string) {
     this.src = src.replace(/\r\n/g, '\n');
@@ -96,14 +97,16 @@ export class Lexer {
           continue;
         }
 
-        const curIndent = this.indentStack[this.indentStack.length - 1];
-        if (indent > curIndent) {
-          this.indentStack.push(indent);
-          this.tokens.push(this.tok(TT.INDENT, null, line, col));
-        } else {
-          while (indent < this.indentStack[this.indentStack.length - 1]) {
-            this.indentStack.pop();
-            this.tokens.push(this.tok(TT.DEDENT, null, line, col));
+        if (this.bracketDepth === 0) {
+          const curIndent = this.indentStack[this.indentStack.length - 1];
+          if (indent > curIndent) {
+            this.indentStack.push(indent);
+            this.tokens.push(this.tok(TT.INDENT, null, line, col));
+          } else {
+            while (indent < this.indentStack[this.indentStack.length - 1]) {
+              this.indentStack.pop();
+              this.tokens.push(this.tok(TT.DEDENT, null, line, col));
+            }
           }
         }
       }
@@ -114,7 +117,9 @@ export class Lexer {
       if (this.eof()) break;
 
       if (this.peek() === '\n') {
-        this.tokens.push(this.tok(TT.NEWLINE, '\n', this.line, this.col));
+        if (this.bracketDepth === 0) {
+          this.tokens.push(this.tok(TT.NEWLINE, '\n', this.line, this.col));
+        }
         this.advance();
         continue;
       }
@@ -274,6 +279,8 @@ export class Lexer {
         ';': TT.COLON,
       };
       if (c in punct) {
+        if (c === '(' || c === '[') this.bracketDepth += 1;
+        else if ((c === ')' || c === ']') && this.bracketDepth > 0) this.bracketDepth -= 1;
         this.advance();
         this.tokens.push(this.tok(punct[c], c, line, col));
         continue;

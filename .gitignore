@@ -5,6 +5,8 @@ coverage.xml
 *.pyc
 *.pyo
 output/
+vendor/C64GameEngine/
+vendor/engine-build/
 *.prg
 *.bas
 *.asm

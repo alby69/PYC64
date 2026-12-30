@@ -1,0 +1,83 @@
+# PYC64 + C64GameEngine Level-3 Extended DSL Showcase
+# Dimostra: sprite_mux (24 sprite virtuali), tilemap RLE, collision & object_pool
+# Compilare con Engine ABI: ON (o `npm run build-game -- examples/engine_showcase.c64 --engine-mode`)
+
+# Mappa RLE compressa [count, screen_code, ..., 0]
+arena_rle: byte[] = [
+    40, 160,
+    1, 160, 38, 32, 1, 160,
+    1, 160, 38, 32, 1, 160,
+    40, 160,
+    0
+]
+
+# Sequenza musicale SID Voce 2 [freq_hi, freq_lo, steps, ..., $00, $00, $FF=loop]
+theme_track: byte[] = [
+    $11, $25, 2,
+    $15, $9A, 2,
+    $19, $B1, 2,
+    $22, $4B, 4,
+    $00, $00, $FF
+]
+
+player_x: word = 160
+player_y: byte = 128
+enemy_x: byte = 96
+enemy_y: byte = 128
+joy: byte = 255
+hit: byte = 0
+
+def pool_step():
+    # Callback richiamata da pool_update_all() con X = slot attivo
+    pass
+
+def init_world():
+    asm_call("engine_api_vic_init")
+    asm_call("engine_api_vic_set_border", 0)
+    asm_call("engine_api_vic_set_bg", 6)
+    asm_call("engine_api_sid_init")
+
+    # Tilemap: decomprime RLE su Screen RAM ($0400) e disegna riga/cella
+    tilemap_unpack_rle(&arena_rle, $0400)
+    tilemap_fill_row(24, 160, 14)
+    tilemap_plot(42, 20, 12, 7)
+
+    # Multiplexer sprite (24 sprite virtuali) + Object Pool (16 entita' SoA)
+    mux_init()
+    pool_init(8)
+    pool_set_updater(&pool_step)
+    pool_spawn(100, 90, 1, 1, $81, 7)
+    pool_spawn(220, 150, 2, 255, $82, 10)
+
+    # Sequenziatore musicale SID Voce 2
+    mus_init(6, &theme_track)
+    mus_start()
+
+def main():
+    init_world()
+    while True:
+        joy = peek($DC00)
+        if (joy & 4) == 0 and player_x > 24:
+            player_x = player_x - 2
+        if (joy & 8) == 0 and player_x < 310:
+            player_x = player_x + 2
+        if (joy & 1) == 0 and player_y > 52:
+            player_y = player_y - 2
+        if (joy & 2) == 0 and player_y < 224:
+            player_y = player_y + 2
+
+        # Aggiorna entita' dinamiche e coda sprite virtuali (max 24)
+        pool_update_all()
+        mux_begin_frame()
+        pool_draw_all()
+        mux_add_sprite(player_x, player_y, $80, 1)
+        mux_publish()
+
+        # Rilevamento collisioni hardware latch + AABB software
+        coll_poll_hw()
+        hit = coll_check_aabb(byte(player_x), player_y, enemy_x, enemy_y, 12, 12)
+        if hit == 1:
+            asm_call("engine_api_sid_play_sfx", 2)
+
+        mus_tick()
+        asm_call("engine_api_vic_wait_raster", 250)

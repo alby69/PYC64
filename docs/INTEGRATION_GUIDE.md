@@ -80,6 +80,26 @@ To prevent memory collisions between PYC64 variables/code and the C64GameEngine 
 
 ---
 
-## 3. AI Self-Healing Diagnostics
+## 3. Automated Engine Sync & Unified Build (`sync-engine` & `build-game`)
+
+1. Sync and assemble `alby69/C64GameEngine` (using local sibling `../C64GameEngine`, `vendor/C64GameEngine`, `C64_GAME_ENGINE_DIR`, or `--pull` from GitHub):
+   ```bash
+   npm run sync-engine
+   ```
+   This compiles `engine/engine.asm` (via native `acme` CLI or the built-in TypeScript ACME assembler) into `vendor/engine-build/engine.prg`, `vendor/engine-build/engine.symbols`, and `vendor/engine-build/c64gameengine_dsl.c64`.
+2. Build and statically link any `.c64` game:
+   ```bash
+   npm run build-game -- examples/engine_showcase.c64 --engine-mode
+   ```
+3. Convert game assets into `.c64` initialized arrays and ACME `.inc` files:
+   ```bash
+   npm run build-assets -- sprite ship.png --mode hires
+   npm run build-assets -- tilemap level1.json
+   npm run build-assets -- sid "C4:2 E4:2 G4:4" --name theme_track
+   ```
+
+---
+
+## 4. AI Self-Healing Diagnostics
 
 When compilation fails, `runPipeline` attaches structured hints to `diagnostics` entries (`suggestion`, `fix_type`, `confidence`) for undefined variables, type mismatches, and syntax errors so an AI orchestrator or developer can repair `.c64` code automatically.

@@ -8,7 +8,9 @@
     "build": "vite build",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
-    "build-game": "tsx scripts/build-game.ts"
+    "build-game": "tsx scripts/build-game.ts",
+    "sync-engine": "tsx scripts/sync-engine.ts",
+    "build-assets": "tsx scripts/asset-pipeline.ts"
   },
   "dependencies": {
     "express": "^4.21.2",

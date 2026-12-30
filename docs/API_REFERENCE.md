@@ -29,6 +29,12 @@ SDK/Agent JSON endpoint accepting `source_code`, `options` (`generate_symbols`, 
 ### `POST /api/ide/compile`
 IDE endpoint returning `{ success, prg_base64, prg_size, basic_code, listing, labels, symbols, hex_lines, metrics, diagnostics }`.
 
+### `GET /api/engine/memory-map` · `GET /api/engine/bridge`
+Returns the shared memory contract (`docs/engine_memory_map.json`), `C64GameEngine` module inventory, ABI presets, and Level-3 `.c64` DSL wrappers.
+
+### `POST /api/assets/convert`
+Integrated Asset Pipeline converter accepting `type` (`sprite_png`, `sprite_grid`, `tilemap`, `sid`) and returning C64 byte arrays, `.c64` initialized array declarations, and ACME `!byte` blocks.
+
 ### `GET /api/files` · `POST /api/files` · `DELETE /api/files?name=...`
 Workspace file management for `.c64` and `.asm` source buffers.
 
@@ -62,10 +68,13 @@ Workspace file management for `.c64` and `.asm` source buffers.
 - `bitmap_mode(on)` / `multicolor_mode(on)` / `bitmap_clear()`
 - `sprite_collision_sprite()` / `sprite_collision_data()` — Reads `$D01E` / `$D01F`.
 
-### External Engine ABI (`C64GameEngine` Bridge)
-- `asm_call(target, ...args)` — Calls an external 6502 routine by manifest name (e.g. `asm_call("engine_sprite_move", id, x, y)`) or fixed 16-bit address (e.g. `asm_call($C200, argA, argX, argY)`).
-  - Default register ABI when calling by address: `arg0 -> A`, `arg1 -> X`, `arg2 -> Y`.
-  - When defined in `engine_manifest.routines`, each parameter can target `A`, `X`, `Y`, `FB`, `FC`, `FD`, `FE`, `FBFC` (16-bit word in `$FB/$FC`), or `FDFE` (16-bit word in `$FD/$FE`).
+### External Engine ABI & Level-3 Extended DSL (`C64GameEngine` Bridge)
+- `asm_call(target, ...args)` — Calls an external 6502 routine by manifest name (e.g. `asm_call("engine_api_sprite_move", id, x, y)`) or fixed 16-bit address (e.g. `asm_call($C200, argA, argX, argY)`).
+- **`sprite_mux`** (24 virtual sprites at `$C000–$C10D`): `mux_init()`, `mux_begin_frame()`, `mux_add_sprite(x, y, blk, col)`, `mux_publish()`.
+- **`tilemap`** (40x25 RLE & grid rendering): `tilemap_draw_screen(chars_ptr, colors_ptr)`, `tilemap_unpack_rle(rle_ptr, dst_ptr)`, `tilemap_set_lookup(chars_ptr, colors_ptr)`, `tilemap_render_grid(grid_ptr, width, height)`, `tilemap_fill_row(row, ch, col)`, `tilemap_copy_row(row, row_ptr)`, `tilemap_plot(ch, col, row, color)`.
+- **`collision`** (`$D01E/$D01F` latch, AABB, toroidal): `coll_poll_hw()`, `coll_sprite_hit(slot)`, `coll_bg_hit(slot)`, `coll_check_aabb(x1, y1, x2, y2, half_w, half_h)`, `coll_check_toroidal(x1, y1, x2, y2, radius)`.
+- **`object_pool`** (16 SoA entities): `pool_init(capacity)`, `pool_spawn(x, y, kind, vx, blk, col)`, `pool_despawn(slot)`, `pool_set_updater(fn_ptr)`, `pool_update_all()`, `pool_draw_all()`.
+- **`music_player`** (50 Hz Voice 2 sequencer): `mus_init(speed, track_ptr)`, `mus_start()`, `mus_stop()`, `mus_tick()`.
 
 ---
 

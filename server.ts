@@ -6,9 +6,16 @@ import { processSdkRequest, runPipeline, hexDump } from './src/compiler/engine.j
 import {
   C64_GAME_ENGINE_MODULES,
   C64_GAME_ENGINE_ROUTINES,
+  C64_GAME_ENGINE_ALL_ROUTINES,
   createC64GameEnginePreset,
   generateC64DslWrappers,
 } from './src/compiler/c64EngineBridge.js';
+import {
+  convertGridToC64Sprite,
+  convertMelodyToSidData,
+  convertPngToC64Sprite,
+  convertTiledMapToRle,
+} from './src/compiler/assetPipeline.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -121,9 +128,45 @@ async function startServer() {
     res.json({
       modules: C64_GAME_ENGINE_MODULES,
       routines: C64_GAME_ENGINE_ROUTINES,
+      extended_routines: C64_GAME_ENGINE_ALL_ROUTINES,
       manifest: preset,
       dsl_wrappers_c64: generateC64DslWrappers(preset),
     });
+  });
+
+  // Integrated Asset Pipeline conversion endpoint (PNG/Grid -> Sprite, Tiled -> RLE, Notes -> SID)
+  app.post('/api/assets/convert', async (req, res) => {
+    try {
+      const { type, name, mode, data, png_base64, speed_frames, loop } = req.body || {};
+      if (type === 'sprite_png') {
+        const buf = Uint8Array.from(Buffer.from(String(png_base64 || ''), 'base64'));
+        const result = await convertPngToC64Sprite(buf, { name, mode });
+        res.json({ ok: true, result });
+        return;
+      }
+      if (type === 'sprite_grid') {
+        const result = convertGridToC64Sprite(String(data || ''), { name, mode });
+        res.json({ ok: true, result });
+        return;
+      }
+      if (type === 'tilemap') {
+        const result = convertTiledMapToRle(data, { name });
+        res.json({ ok: true, result });
+        return;
+      }
+      if (type === 'sid') {
+        const result = convertMelodyToSidData(data, {
+          name,
+          speedFrames: typeof speed_frames === 'number' ? speed_frames : 6,
+          loop: typeof loop === 'boolean' ? loop : true,
+        });
+        res.json({ ok: true, result });
+        return;
+      }
+      res.status(400).json({ ok: false, error: `Unsupported asset conversion type: ${String(type)}` });
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message || String(err) });
+    }
   });
 
   // Workspace file browser endpoints

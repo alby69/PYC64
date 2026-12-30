@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Package,
 } from 'lucide-react';
 import { SimulatorView } from './components/SimulatorView';
 import { DashboardView } from './components/DashboardView';
 import { FileBrowserModal, WorkspaceFile } from './components/FileBrowserModal';
 import { AboutModal } from './components/AboutModal';
+import { AssetPipelineModal } from './components/AssetPipelineModal';
 import type { Diagnostic, HexLine } from './compiler/engine';
 import type { ListingEntry, SourceMapEntry } from './compiler/types';
 
@@ -92,6 +94,7 @@ export function App() {
   const [prgBytes, setPrgBytes] = useState<Uint8Array | null>(null);
 
   const [showFileBrowser, setShowFileBrowser] = useState<boolean>(false);
+  const [showAssets, setShowAssets] = useState<boolean>(false);
   const [showAbout, setShowAbout] = useState<boolean>(false);
   const [showSaveAs, setShowSaveAs] = useState<boolean>(false);
   const [saveAsName, setSaveAsName] = useState<string>('program.c64');
@@ -215,7 +218,9 @@ export function App() {
   };
 
   const handleSelectFile = (file: WorkspaceFile) => {
-    const isEngineDemo = file.content.includes('engine_api_');
+    const isEngineDemo =
+      file.content.includes('engine_api_') ||
+      /\b(mux_|tilemap_|coll_|pool_|mus_)/.test(file.content);
     setCurrentFile(file.name);
     setSource(file.content);
     setDirty(false);
@@ -461,6 +466,13 @@ export function App() {
             title="Toggle C64GameEngine ABI & reserved ZP ($02-$1F)"
           >
             Engine ABI: {engineMode ? 'ON' : 'OFF'}
+          </button>
+          <button
+            onClick={() => setShowAssets(true)}
+            className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] rounded cursor-pointer"
+            title="Integrated Asset Pipeline (PNG -> Sprite, Tiled -> RLE, SID Music)"
+          >
+            <Package className="w-3.5 h-3.5 text-[#79c0ff]" /> Assets
           </button>
           <button
             onClick={handleOpenSimulator}
@@ -768,6 +780,18 @@ export function App() {
           onSelect={handleSelectFile}
           onDelete={handleDeleteFile}
           onClose={() => setShowFileBrowser(false)}
+        />
+      )}
+
+      {showAssets && (
+        <AssetPipelineModal
+          onInsertCode={(snippet, label) => {
+            const next = `${snippet}\n\n${source}`;
+            setSource(next);
+            setDirty(true);
+            showToast(`Inserted ${label} asset array`);
+          }}
+          onClose={() => setShowAssets(false)}
         />
       )}
 

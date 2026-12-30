@@ -267,8 +267,26 @@ export class PRGBuilder {
       const lbl = `_${g.name}`;
       g.bss_label = lbl;
       this.e.label(lbl);
-      const zeros = new Array(g.size).fill(0);
-      this.e.data(zeros, `${g.type}${g.isArr ? `[${g.arrCount || 0}]` : ''} ${g.name}`);
+      const astDecl = (this.ast.globals || []).find((node: ASTNode) => node.name === g.name);
+      const arrInit: number[] | null = astDecl?.arrInit ?? null;
+      const bytes = new Array(g.size).fill(0);
+      if (Array.isArray(arrInit) && arrInit.length > 0) {
+        const is16Elem = ['word', 'int', 'uint'].includes(g.type);
+        let writeIdx = 0;
+        for (const val of arrInit) {
+          if (is16Elem) {
+            if (writeIdx + 1 < bytes.length) {
+              bytes[writeIdx++] = val & 0xff;
+              bytes[writeIdx++] = (val >> 8) & 0xff;
+            }
+          } else {
+            if (writeIdx < bytes.length) {
+              bytes[writeIdx++] = val & 0xff;
+            }
+          }
+        }
+      }
+      this.e.data(bytes, `${g.type}${g.isArr ? `[${g.arrCount || 0}]` : ''} ${g.name}`);
     }
     if (this.planner.usesFloat) {
       for (const [fname, layout] of Object.entries<any>(this.planner.funcLayouts || {})) {
@@ -285,8 +303,19 @@ export class PRGBuilder {
   }
 
   toAcmeAsm(): string {
+    const flags = new Set<string>();
+    for (const imp of this.externalImports) {
+      if (imp.symbol.startsWith('mux_')) flags.add('ENGINE_USE_SPRITE_MUX');
+      else if (imp.symbol.startsWith('tilemap_')) flags.add('ENGINE_USE_TILEMAP');
+      else if (imp.symbol.startsWith('coll_')) flags.add('ENGINE_USE_COLLISION');
+      else if (imp.symbol.startsWith('pool_')) {
+        flags.add('ENGINE_USE_SPRITE_MUX');
+        flags.add('ENGINE_USE_OBJECT_POOL');
+      } else if (imp.symbol.startsWith('mus_')) flags.add('ENGINE_USE_MUSIC');
+    }
     return this.e.toAcmeAsm({
       engineMode: Boolean(this.compileOptions.engine_mode || this.compileOptions.engine_manifest),
+      engineFlags: Array.from(flags),
     });
   }
 

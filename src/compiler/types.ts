@@ -69,6 +69,12 @@ export const C64PY_BUILTINS = new Set([
   'sprite_enable', 'sprite_pos', 'sprite_color', 'sprite_data',
   'sid_note', 'sid_freq', 'sid_vol', 'sid_waveform',
   'plot', 'draw_line', 'draw_box', 'fill_box',
+  'mux_init', 'mux_begin_frame', 'mux_add_sprite', 'mux_publish',
+  'tilemap_draw_screen', 'tilemap_unpack_rle', 'tilemap_set_lookup',
+  'tilemap_render_grid', 'tilemap_fill_row', 'tilemap_copy_row', 'tilemap_plot',
+  'coll_poll_hw', 'coll_sprite_hit', 'coll_bg_hit', 'coll_check_aabb', 'coll_check_toroidal',
+  'pool_init', 'pool_spawn', 'pool_despawn', 'pool_set_updater', 'pool_update_all', 'pool_draw_all',
+  'mus_init', 'mus_start', 'mus_stop', 'mus_tick',
 ]);
 
 export const FLOAT_KERNAL_BUILTINS = new Set([

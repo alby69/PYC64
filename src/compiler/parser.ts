@@ -252,18 +252,51 @@ export class Parser {
     if (this.check(TT.LBRACK)) {
       isArr = true;
       while (this.tryEat(TT.LBRACK)) {
-        while (true) {
-          const dimVal = this.expect(TT.INT_LIT).value;
-          arrDims.push(dimVal);
-          if (!this.tryEat(TT.COMMA)) break;
+        if (!this.check(TT.RBRACK)) {
+          while (true) {
+            const dimVal = this.expect(TT.INT_LIT).value;
+            arrDims.push(dimVal);
+            if (!this.tryEat(TT.COMMA)) break;
+          }
         }
         this.expect(TT.RBRACK);
       }
     }
 
     let init: ASTNode | null = null;
+    let arrInit: number[] | null = null;
     if (this.tryEat(TT.ASSIGN)) {
-      init = this.parseExpr();
+      if (isArr && this.tryEat(TT.LBRACK)) {
+        arrInit = [];
+        while (!this.check(TT.RBRACK) && !this.isEof()) {
+          while (this.tryEat(TT.NEWLINE)) { /* allow multiline arrays */ }
+          if (this.check(TT.RBRACK)) break;
+          let sign = 1;
+          if (this.check(TT.OP) && this.cur().value === '-') {
+            this.advance();
+            sign = -1;
+          }
+          const tok = this.cur();
+          if (tok.type === TT.INT_LIT || tok.type === TT.HEX_LIT || tok.type === TT.BIN_LIT) {
+            this.advance();
+            arrInit.push(sign * Number(tok.value));
+          } else if (tok.type === TT.KEYWORD && (tok.value === 'True' || tok.value === 'False')) {
+            this.advance();
+            arrInit.push(tok.value === 'True' ? 1 : 0);
+          } else {
+            throw new ParseError(`Expected numeric literal in array initializer, found ${tok.value || tok.type}`, tok.line, tok.col);
+          }
+          while (this.tryEat(TT.NEWLINE)) { /* skip */ }
+          if (!this.tryEat(TT.COMMA)) break;
+          while (this.tryEat(TT.NEWLINE)) { /* skip */ }
+        }
+        this.expect(TT.RBRACK);
+        if (arrDims.length === 0) {
+          arrDims.push(arrInit.length);
+        }
+      } else {
+        init = this.parseExpr();
+      }
     }
 
     const totalSize = arrDims.length ? arrDims.reduce((a, b) => a * b, 1) : 0;
@@ -275,7 +308,7 @@ export class Parser {
       isArr,
       arrSize: arrDims.length ? N.Literal('int', totalSize) : null,
       arrDims,
-      arrInit: null,
+      arrInit,
       line,
     });
   }

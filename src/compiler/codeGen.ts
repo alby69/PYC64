@@ -391,6 +391,8 @@ export class CodeGenerator {
 
     if (cond.k === 'Call') {
       this.emitCall(cond);
+      this.e.imm('CMP', 0, 'test call result');
+      this.e.branch('BEQ', targetLbl);
       return;
     }
 
@@ -825,6 +827,217 @@ export class CodeGenerator {
       return;
     }
 
+    // Level-3 Extended Engine DSL: sprite_mux (24 virtual sprites)
+    if (name === 'mux_init') {
+      this.emitEngineExternalJump('mux_init', 'mux_init()');
+      return;
+    }
+    if (name === 'mux_begin_frame') {
+      this.emitEngineExternalJump('mux_begin_frame', 'mux_begin_frame()');
+      return;
+    }
+    if (name === 'mux_publish') {
+      this.emitEngineExternalJump('mux_publish', 'mux_publish()');
+      return;
+    }
+    if (name === 'mux_add_sprite' && args.length >= 4) {
+      this.emitWordToFbFc(args[0]);
+      this.e.zp('LDA', 0xfb);
+      this.e.zp('STA', 0x09, 'ZP_TMP_X');
+      this.e.zp('LDA', 0xfc);
+      this.e.imm('AND', 0x01);
+      this.e.zp('STA', 0x0c, 'ZP_TMP_HI (X msb)');
+      this.emitExprToA(args[1]);
+      this.e.zp('STA', 0x0a, 'ZP_TMP_Y');
+      this.emitExprToA(args[2]);
+      this.e.imp('PHA', 'save blk');
+      this.emitExprToY(args[3], 'col -> Y');
+      this.e.imp('PLA', 'blk -> A');
+      this.emitEngineExternalJump('mux_add_sprite', 'mux_add_sprite(x, y, blk, col)');
+      return;
+    }
+
+    // Level-3 Extended Engine DSL: tilemap (40x25, RLE, grid, row, plot)
+    if (name === 'tilemap_draw_screen' && args.length >= 2) {
+      this.emitWordToZp(args[0], 0x11);
+      this.emitWordToZp(args[1], 0x13);
+      this.emitEngineExternalJump('tilemap_draw_screen', 'tilemap_draw_screen(chars, colors)');
+      return;
+    }
+    if (name === 'tilemap_unpack_rle' && args.length >= 2) {
+      this.emitWordToZp(args[0], 0x11);
+      this.emitWordToZp(args[1], 0x13);
+      this.emitEngineExternalJump('tilemap_unpack_rle', 'tilemap_unpack_rle(rle, dst)');
+      return;
+    }
+    if (name === 'tilemap_set_lookup' && args.length >= 2) {
+      this.emitWordToZp(args[0], 0x11);
+      this.emitWordToZp(args[1], 0x13);
+      this.emitEngineExternalJump('tilemap_set_lookup', 'tilemap_set_lookup(chars, colors)');
+      return;
+    }
+    if (name === 'tilemap_render_grid' && args.length >= 1) {
+      this.emitWordToZp(args[0], 0x11);
+      if (args.length >= 2) {
+        this.emitExprToA(args[1]);
+        this.e.abs('STA', 0x035f, 'TILE_WIDTH');
+      }
+      if (args.length >= 3) {
+        this.emitExprToA(args[2]);
+        this.e.abs('STA', 0x0360, 'TILE_HEIGHT');
+      }
+      this.emitEngineExternalJump('tilemap_render_grid', 'tilemap_render_grid(grid, w, h)');
+      return;
+    }
+    if (name === 'tilemap_fill_row' && args.length >= 3) {
+      this.emitExprToA(args[0]);
+      this.e.imp('PHA', 'save row');
+      this.emitExprToA(args[1]);
+      this.e.imp('PHA', 'save char');
+      this.emitExprToY(args[2], 'col -> Y');
+      this.e.imp('PLA');
+      this.e.imp('TAX', 'char -> X');
+      this.e.imp('PLA', 'row -> A');
+      this.emitEngineExternalJump('tilemap_fill_row', 'tilemap_fill_row(row, ch, col)');
+      return;
+    }
+    if (name === 'tilemap_copy_row' && args.length >= 2) {
+      this.emitWordToZp(args[1], 0x11);
+      this.emitExprToA(args[0]);
+      this.emitEngineExternalJump('tilemap_copy_row', 'tilemap_copy_row(row, ptr)');
+      return;
+    }
+    if (name === 'tilemap_plot' && args.length >= 4) {
+      this.emitExprToA(args[3]);
+      this.e.zp('STA', 0x1e, 'ZP_ARG (color)');
+      this.emitExprToA(args[0]);
+      this.e.imp('PHA', 'save char');
+      this.emitExprToA(args[1]);
+      this.e.imp('PHA', 'save col');
+      this.emitExprToY(args[2], 'row -> Y');
+      this.e.imp('PLA');
+      this.e.imp('TAX', 'col -> X');
+      this.e.imp('PLA', 'char -> A');
+      this.emitEngineExternalJump('tilemap_plot', 'tilemap_plot(ch, col, row, color)');
+      return;
+    }
+
+    // Level-3 Extended Engine DSL: collision (HW latch $D01E/$D01F, AABB, toroidal)
+    if (name === 'coll_poll_hw') {
+      this.emitEngineExternalJump('coll_poll_hw', 'coll_poll_hw()');
+      return;
+    }
+    if (name === 'coll_sprite_hit' && args.length >= 1) {
+      this.emitExprToA(args[0]);
+      this.emitEngineExternalJump('coll_sprite_hit', 'coll_sprite_hit(slot)');
+      return;
+    }
+    if (name === 'coll_bg_hit' && args.length >= 1) {
+      this.emitExprToA(args[0]);
+      this.emitEngineExternalJump('coll_bg_hit', 'coll_bg_hit(slot)');
+      return;
+    }
+    if (name === 'coll_check_aabb' && args.length >= 6) {
+      this.emitExprToA(args[0]);
+      this.e.zp('STA', 0x09, 'ZP_TMP_X');
+      this.emitExprToA(args[1]);
+      this.e.zp('STA', 0x0a, 'ZP_TMP_Y');
+      this.emitExprToA(args[2]);
+      this.e.zp('STA', 0x1e, 'ZP_ARG');
+      this.emitExprToA(args[3]);
+      this.e.zp('STA', 0x1f, 'ZP_ARG2');
+      this.emitExprToA(args[4]);
+      this.e.imp('PHA', 'save halfW');
+      this.emitExprToX(args[5], 'halfH -> X');
+      this.e.imp('PLA', 'halfW -> A');
+      this.emitEngineExternalJump('coll_check_aabb', 'coll_check_aabb(x1,y1,x2,y2,hw,hh)');
+      return;
+    }
+    if (name === 'coll_check_toroidal' && args.length >= 5) {
+      this.emitExprToA(args[0]);
+      this.e.zp('STA', 0x09, 'ZP_TMP_X');
+      this.emitExprToA(args[1]);
+      this.e.zp('STA', 0x0a, 'ZP_TMP_Y');
+      this.emitExprToA(args[2]);
+      this.e.zp('STA', 0x1e, 'ZP_ARG');
+      this.emitExprToA(args[3]);
+      this.e.zp('STA', 0x1f, 'ZP_ARG2');
+      this.emitExprToA(args[4]);
+      this.emitEngineExternalJump('coll_check_toroidal', 'coll_check_toroidal(x1,y1,x2,y2,r)');
+      return;
+    }
+
+    // Level-3 Extended Engine DSL: object_pool (16 SoA entities integrated with sprite_mux)
+    if (name === 'pool_init' && args.length >= 1) {
+      this.emitExprToA(args[0]);
+      this.emitEngineExternalJump('pool_init', 'pool_init(capacity)');
+      return;
+    }
+    if (name === 'pool_spawn' && args.length >= 6) {
+      this.emitWordToFbFc(args[0]);
+      this.e.zp('LDA', 0xfb);
+      this.e.zp('STA', 0x09, 'ZP_TMP_X');
+      this.e.zp('LDA', 0xfc);
+      this.e.imm('AND', 0x01);
+      this.e.zp('STA', 0x0c, 'ZP_TMP_HI');
+      this.emitExprToA(args[1]);
+      this.e.zp('STA', 0x0a, 'ZP_TMP_Y');
+      this.emitExprToA(args[2]);
+      this.e.zp('STA', 0x1e, 'ZP_ARG (kind)');
+      this.emitExprToA(args[3]);
+      this.e.zp('STA', 0x1f, 'ZP_ARG2 (vx)');
+      this.emitExprToA(args[4]);
+      this.e.imp('PHA', 'save blk');
+      this.emitExprToY(args[5], 'col -> Y');
+      this.e.imp('PLA', 'blk -> A');
+      this.emitEngineExternalJump('pool_spawn', 'pool_spawn(x,y,kind,vx,blk,col)');
+      return;
+    }
+    if (name === 'pool_despawn' && args.length >= 1) {
+      this.emitExprToX(args[0], 'slot -> X');
+      this.emitEngineExternalJump('pool_despawn', 'pool_despawn(slot)');
+      return;
+    }
+    if (name === 'pool_set_updater' && args.length >= 1) {
+      this.emitWordToFbFc(args[0]);
+      this.e.zp('LDA', 0xfb, '<callback -> A');
+      this.e.zp('LDX', 0xfc, '>callback -> X');
+      this.emitEngineExternalJump('pool_set_updater', 'pool_set_updater(fn)');
+      return;
+    }
+    if (name === 'pool_update_all') {
+      this.emitEngineExternalJump('pool_update_all', 'pool_update_all()');
+      return;
+    }
+    if (name === 'pool_draw_all') {
+      this.emitEngineExternalJump('pool_draw_all', 'pool_draw_all()');
+      return;
+    }
+
+    // Level-3 Extended Engine DSL: music_player (50 Hz Voice 2 sequencer)
+    if (name === 'mus_init' && args.length >= 2) {
+      this.emitExprToA(args[0]);
+      this.e.imp('PHA', 'save speed');
+      this.emitWordToFbFc(args[1]);
+      this.e.zp('LDX', 0xfb, '<track -> X');
+      this.e.zp('LDY', 0xfc, '>track -> Y');
+      this.e.imp('PLA', 'speed -> A');
+      this.emitEngineExternalJump('mus_init', 'mus_init(speed, track)');
+      return;
+    }
+    if (name === 'mus_start') {
+      this.emitEngineExternalJump('mus_start', 'mus_start()');
+      return;
+    }
+    if (name === 'mus_stop') {
+      this.emitEngineExternalJump('mus_stop', 'mus_stop()');
+      return;
+    }
+    if (name === 'mus_tick') {
+      this.emitEngineExternalJump('mus_tick', 'mus_tick()');
+      return;
+    }
+
     // Engine routine declared in engine_manifest
     const manifestRoutine = this.compileOptions.engine_manifest?.routines?.[name];
     if (manifestRoutine) {
@@ -879,11 +1092,8 @@ export class CodeGenerator {
     }
   }
 
-  private emitExternalAbiCall(symbol: string, callArgs: ASTNode[]): void {
+  private emitEngineExternalJump(symbol: string, comment?: string): void {
     const routine = this.compileOptions.engine_manifest?.routines?.[symbol];
-    const slots: AbiSlot[] = routine?.params?.length ? routine.params : ['A', 'X', 'Y'];
-    this.emitAbiArgs(callArgs, slots);
-
     const resolvedFromSymbols =
       this.compileOptions.engine_symbols?.[symbol] ??
       this.compileOptions.engine_symbols?.[symbol.replace(/^engine_api_/, '')];
@@ -905,7 +1115,7 @@ export class CodeGenerator {
         callSiteAddr,
         status: 'resolved',
       });
-      this.e.jsr(addr, `engine ${symbol}`);
+      this.e.jsr(addr, comment || `engine ${symbol}`);
     } else {
       this.externalImports.push({
         symbol,
@@ -914,8 +1124,15 @@ export class CodeGenerator {
         callSiteAddr,
         status: 'unresolved',
       });
-      this.e.jsr(0x0000, `extern ${symbol} (link stub)`);
+      this.e.jsr(0x0000, comment || `extern ${symbol} (link stub)`);
     }
+  }
+
+  private emitExternalAbiCall(symbol: string, callArgs: ASTNode[]): void {
+    const routine = this.compileOptions.engine_manifest?.routines?.[symbol];
+    const slots: AbiSlot[] = routine?.params?.length ? routine.params : ['A', 'X', 'Y'];
+    this.emitAbiArgs(callArgs, slots);
+    this.emitEngineExternalJump(symbol);
   }
 
   private emitExprToA(node: ASTNode | null): void {
@@ -1167,9 +1384,57 @@ export class CodeGenerator {
       this.e.zp('STA', zpAddr);
       this.e.imm('LDA', (val >> 8) & 0xff);
       this.e.zp('STA', zpAddr + 1);
+    } else if (node.k === 'UnaryOp' && node.op === '&') {
+      const operand = node.operand;
+      if (operand.k === 'Ident') {
+        const v = this.getVar(operand.name);
+        if (v) {
+          const addr = v.addr ?? v.bss_label ?? `_${v.name}`;
+          if (typeof addr === 'string') {
+            this.e.imm('LDA', `<${addr}`);
+            this.e.zp('STA', zpAddr);
+            this.e.imm('LDA', `>${addr}`);
+            this.e.zp('STA', zpAddr + 1);
+          } else {
+            this.e.imm('LDA', addr & 0xff);
+            this.e.zp('STA', zpAddr);
+            this.e.imm('LDA', (addr >> 8) & 0xff);
+            this.e.zp('STA', zpAddr + 1);
+          }
+          return;
+        }
+        const targetFunc = (this.ast.funcs || []).find((f: ASTNode) => f.name === operand.name);
+        if (targetFunc) {
+          this.e.imm('LDA', `<${targetFunc.name}`);
+          this.e.zp('STA', zpAddr);
+          this.e.imm('LDA', `>${targetFunc.name}`);
+          this.e.zp('STA', zpAddr + 1);
+          return;
+        }
+      }
+      this.emitExprToA(node);
+      this.e.zp('LDA', 0xfb);
+      this.e.zp('STA', zpAddr);
+      this.e.zp('LDA', 0xfc);
+      this.e.zp('STA', zpAddr + 1);
     } else if (node.k === 'Ident') {
       const v = this.getVar(node.name);
       if (v) {
+        if (v.isArr) {
+          const addr = v.addr ?? v.bss_label ?? `_${v.name}`;
+          if (typeof addr === 'string') {
+            this.e.imm('LDA', `<${addr}`);
+            this.e.zp('STA', zpAddr);
+            this.e.imm('LDA', `>${addr}`);
+            this.e.zp('STA', zpAddr + 1);
+          } else {
+            this.e.imm('LDA', addr & 0xff);
+            this.e.zp('STA', zpAddr);
+            this.e.imm('LDA', (addr >> 8) & 0xff);
+            this.e.zp('STA', zpAddr + 1);
+          }
+          return;
+        }
         if (v.isZP) {
           this.e.zp('LDA', v.addr);
           this.e.zp('STA', zpAddr);
@@ -1191,6 +1456,14 @@ export class CodeGenerator {
             this.e.imm('LDA', 0);
             this.e.zp('STA', zpAddr + 1);
           }
+        }
+      } else {
+        const targetFunc = (this.ast.funcs || []).find((f: ASTNode) => f.name === node.name);
+        if (targetFunc) {
+          this.e.imm('LDA', `<${targetFunc.name}`);
+          this.e.zp('STA', zpAddr);
+          this.e.imm('LDA', `>${targetFunc.name}`);
+          this.e.zp('STA', zpAddr + 1);
         }
       }
     } else if (node.k === 'ArrayAccess') {
@@ -1338,10 +1611,10 @@ export class CodeGenerator {
     const baseAddr = v.addr ?? v.bss_label ?? `_${v.name}`;
     if (typeof baseAddr === 'string') {
       this.e.zp('LDA', 0xfb);
-      this.e.abs('ADC', baseAddr);
+      this.e.imm('ADC', `<${baseAddr}`);
       this.e.zp('STA', 0xfd);
       this.e.zp('LDA', 0xfc);
-      this.e.abs('ADC', `${baseAddr}+1`);
+      this.e.imm('ADC', `>${baseAddr}`);
       this.e.zp('STA', 0xfe);
     } else {
       this.e.zp('LDA', 0xfb);

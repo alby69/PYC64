@@ -31,7 +31,7 @@ export function foldConstants(node: ASTNode | null): ASTNode | null {
     node.stmts = newStmts;
   } else if (node.k === 'ExprStmt') {
     node.expr = foldConstants(node.expr);
-  } else if (node.k === 'Assign') {
+  } else if (node.k === 'Assign' || node.k === 'TupleAssign') {
     node.value = foldConstants(node.value);
   } else if (node.k === 'If') {
     node.cond = foldConstants(node.cond);
@@ -139,7 +139,7 @@ export function unrollLoops(node: ASTNode | null): ASTNode | null {
     node.stmts = newStmts;
   } else if (k === 'VarDecl') {
     if (node.init) node.init = unrollLoops(node.init);
-  } else if (k === 'Assign') {
+  } else if (k === 'Assign' || k === 'TupleAssign') {
     node.value = unrollLoops(node.value);
   } else if (k === 'While') {
     node.cond = unrollLoops(node.cond);
@@ -249,8 +249,8 @@ function simplifyConditionals(node: ASTNode | null): ASTNode | null {
     node.stmts = newStmts;
   } else if (k === 'VarDecl') {
     if (node.init) node.init = simplifyConditionals(node.init);
-  } else if (k === 'Assign') {
-    node.value = simplifyConditionals(node.value);
+  } else if (k === 'Assign' || k === 'TupleAssign') {
+    if (node.value) node.value = simplifyConditionals(node.value);
   } else if (k === 'While') {
     node.cond = simplifyConditionals(node.cond);
     node.body = simplifyConditionals(node.body);

@@ -201,6 +201,15 @@ export class Parser {
       return this.parseVarDecl();
     }
     const e = this.parseExpr();
+    if (this.check(TT.COMMA)) {
+      const targets: ASTNode[] = [e];
+      while (this.tryEat(TT.COMMA)) {
+        targets.push(this.parseExpr());
+      }
+      this.expect(TT.ASSIGN);
+      const val = this.parseExpr();
+      return this.mk(N.TupleAssign(targets, val, t.line));
+    }
     if (this.tryEat(TT.ASSIGN)) {
       const val = this.parseExpr();
       return this.mk(N.Assign(e, val, t.line));

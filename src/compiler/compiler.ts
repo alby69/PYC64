@@ -47,6 +47,9 @@ export function analyzeAst(ast: ASTNode | null) {
       walk(node.body);
     } else if (k === 'Block' || k === 'then' || k === 'else') {
       for (const s of node.stmts || []) walk(s);
+    } else if (k === 'TupleAssign') {
+      for (const tgt of node.targets || []) walk(tgt);
+      if (node.value) walk(node.value);
     } else if (['Assign', 'BinaryOp', 'UnaryOp', 'PostfixOp', 'Cast'].includes(k)) {
       for (const child of ['target', 'value', 'left', 'right', 'operand', 'expr']) {
         if (child in node) walk(node[child]);
@@ -274,6 +277,9 @@ export function compileToPrg(
       let start = fName === null ? this.zpNext : this.zpLocalsStart;
       const interferingZp = new Set<number>();
       if (fName !== null) {
+        for (const addr of this.allocatedZpByFunc[fName] || []) {
+          interferingZp.add(addr);
+        }
         for (const [otherFunc, reachableSet] of Object.entries(this.reachable)) {
           if (otherFunc === fName) continue;
           if (this.reachable[fName]?.has(otherFunc) || reachableSet.has(fName)) {

@@ -1,4 +1,5 @@
 import { CodeEmitter } from './codeEmitter';
+import { emitKernalCall, isKernalBuiltin, RodataString } from './kernalApi';
 import {
   AbiSlot,
   ASTNode,
@@ -24,6 +25,8 @@ export class CodeGenerator {
   ast: ASTNode;
   compileOptions: CompileOptions;
   externalImports: ExternalImportRecord[] = [];
+  rodataStrings: RodataString[] = [];
+  private rodataStringMap = new Map<string, string>();
   loopStack: Array<{ start: string; end: string }> = [];
   curFunc: ASTNode | null = null;
   varMap: Record<string, any> = {};
@@ -41,6 +44,19 @@ export class CodeGenerator {
     this.ast = ast;
     this.compileOptions = compileOptions;
     this.buildVarMap();
+  }
+
+  private allocRodataString(str: string): string {
+    const existing = this.rodataStringMap.get(str);
+    if (existing) return existing;
+    const label = `_kstr_${this.rodataStrings.length}`;
+    this.rodataStringMap.set(str, label);
+    this.rodataStrings.push({
+      label,
+      bytes: [...encodeLatin1(str), 0],
+      comment: `rodata "${str}"`,
+    });
+    return label;
   }
 
   private buildVarMap(): void {
@@ -124,6 +140,7 @@ export class CodeGenerator {
     const kind = s.k;
     if (kind === 'VarDecl') this.emitVarDecl(s);
     else if (kind === 'Assign') this.emitAssign(s);
+    else if (kind === 'TupleAssign') this.emitTupleAssign(s);
     else if (kind === 'If') this.emitIf(s);
     else if (kind === 'While') this.emitWhile(s);
     else if (kind === 'For') this.emitFor(s);
@@ -231,6 +248,56 @@ export class CodeGenerator {
         const v = this.getVar(name);
         if (v) this.stVarByte(v, `${name} = ...`);
       }
+    }
+  }
+
+  private emitTupleAssign(s: ASTNode): void {
+    const targets: ASTNode[] = s.targets || [];
+    const val = s.value;
+    if (val?.k === 'Call' && val.name === 'kernal_get_cursor') {
+      // kernal_get_cursor leaves col in $FB (X) and row in $FC (Y)
+      this.emitCall(val);
+      const regZps = [0xfb, 0xfc];
+      for (let i = 0; i < targets.length && i < regZps.length; i++) {
+        const tgt = targets[i];
+        const zpSrc = regZps[i];
+        if (tgt.k === 'Ident') {
+          const v = this.getVar(tgt.name);
+          if (v) {
+            this.e.zp('LDA', zpSrc, i === 0 ? 'cursor col' : 'cursor row');
+            this.stVarByte(v, `${tgt.name} = ${i === 0 ? 'X' : 'Y'}`);
+            if (['word', 'int', 'uint'].includes(v.type)) {
+              this.e.imm('LDA', 0);
+              if (v.isZP) this.e.zp('STA', v.addr + 1, `${tgt.name} hi`);
+              else {
+                const addr = v.addr ?? v.bss_label ?? `_${v.name}`;
+                this.e.abs('STA', typeof addr === 'string' ? `${addr}+1` : addr + 1, `${tgt.name} hi`);
+              }
+            }
+          }
+        } else if (tgt.k === 'ArrayAccess') {
+          this.e.zp('LDA', zpSrc);
+          this.e.imp('PHA');
+          this.emitArrayAddrToFdFe(tgt);
+          this.e.imm('LDY', 0);
+          this.e.imp('PLA');
+          this.e.iny('STA', 0xfd);
+        } else if (tgt.k === 'FieldAccess') {
+          const fVar = this.emitFieldVar(tgt);
+          if (fVar) {
+            this.e.zp('LDA', zpSrc);
+            this.stVarByte(fVar, 'field = cursor');
+          }
+        }
+      }
+      return;
+    }
+
+    // General fallback: evaluate expression once and assign to first target
+    this.emitExprToA(val);
+    if (targets[0]?.k === 'Ident') {
+      const v = this.getVar(targets[0].name);
+      if (v) this.stVarByte(v, `${targets[0].name} = ...`);
     }
   }
 
@@ -787,13 +854,18 @@ export class CodeGenerator {
       this.e.imp('CLI', 'cli');
       return;
     }
-    if (name === 'kernal_chrout' && args.length) {
-      this.emitExprToA(args[0]);
-      this.e.jsr(0xffd2, 'CHROUT');
-      return;
-    }
-    if (name === 'kernal_chrin') {
-      this.e.jsr(0xffcf, 'CHRIN');
+    if (isKernalBuiltin(name)) {
+      emitKernalCall(
+        {
+          e: this.e,
+          getVar: (n: string) => this.getVar(n),
+          emitExprToA: (node: ASTNode | null) => this.emitExprToA(node),
+          emitWordToFbFc: (node: ASTNode) => this.emitWordToFbFc(node),
+          allocRodataString: (str: string) => this.allocRodataString(str),
+        },
+        name,
+        args
+      );
       return;
     }
     if (name === 'print_at') {

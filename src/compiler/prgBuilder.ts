@@ -1,5 +1,6 @@
 import { CodeEmitter, PRG_LOAD_ADDR, PRG_CODE_OFFSET } from './codeEmitter';
 import { CodeGenerator } from './codeGen';
+import { RodataString } from './kernalApi';
 import { runtimeLabelsAndBytes } from './runtime';
 import { ASTNode, CompileOptions, ExternalImportRecord } from './types';
 
@@ -10,6 +11,7 @@ export class PRGBuilder {
   semScope: any;
   compileOptions: CompileOptions;
   externalImports: ExternalImportRecord[] = [];
+  rodataStrings: RodataString[] = [];
   prgEndAddr = PRG_CODE_OFFSET;
   STUB = [0x0b, 0x08, 0x00, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00];
   e = new CodeEmitter(PRG_CODE_OFFSET);
@@ -35,6 +37,7 @@ export class PRGBuilder {
       this.emitStartup();
       this.emitFuncBodies();
       this.emitRuntime();
+      this.emitRodata();
       this.emitBss();
       this.fixupErrs = this.e.resolveFixups();
       this.linkExternalSymbols();
@@ -146,6 +149,7 @@ export class PRGBuilder {
       }
     }
     this.externalImports = cg.externalImports;
+    this.rodataStrings = cg.rodataStrings;
   }
 
   private needsRoutine(name: string): boolean {
@@ -238,6 +242,13 @@ export class PRGBuilder {
           labelName: name,
         });
       }
+    }
+  }
+
+  private emitRodata(): void {
+    for (const s of this.rodataStrings) {
+      this.e.label(s.label);
+      this.e.data(s.bytes, s.comment);
     }
   }
 

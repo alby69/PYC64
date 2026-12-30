@@ -1,0 +1,76 @@
+# PYC64 - Demo Integrazione Routine KERNAL Commodore 64
+# Dimostra CHROUT ($FFD2), CHRIN ($FFCF), GETIN ($FFE4), STOP ($FFE1),
+# PLOT ($FFF0), SETLFS ($FFBA), SETNAM ($FFBD) e LOAD ($FFD5).
+
+def print_banner():
+    clear_screen()
+    border_color(6)
+    screen_color(6)
+    text_color(14)
+
+    # Posiziona il cursore a colonna 6, riga 2 tramite KERNAL PLOT ($FFF0)
+    kernal_set_cursor(6, 2)
+
+    # Stampa "PYC64!" carattere per carattere tramite KERNAL CHROUT ($FFD2)
+    kernal_print_char(80)   # 'P'
+    kernal_print_char(89)   # 'Y'
+    kernal_print_char(67)   # 'C'
+    kernal_print_char(54)   # '6'
+    kernal_print_char(52)   # '4'
+    kernal_print_char(33)   # '!'
+
+    # Legge la posizione aggiornata del cursore (X=colonna, Y=riga)
+    cx: byte = 0
+    cy: byte = 0
+    cx, cy = kernal_get_cursor()
+
+    kernal_set_cursor(2, 5)
+    print("CURSORE DOPO CHROUT -> X:")
+    print(cx)
+    print(" Y:")
+    println(cy)
+
+def main():
+    print_banner()
+
+    # Configura parametri file logico SETLFS ($FFBA) e nome file SETNAM ($FFBD)
+    kernal_setlfs(1, 8, 1)
+    kernal_setnam("HISCORE")
+
+    kernal_set_cursor(2, 8)
+    println("PREMI UN TASTO (CHRIN $FFCF)...")
+    ch: byte = 0
+    ch = kernal_read_char()
+
+    # Cambia colore bordo/testo in base al codice carattere letto
+    text_color(1)
+    border_color(ch & 15)
+
+    kernal_set_cursor(2, 10)
+    print("CODICE LETTO: ")
+    println(ch)
+
+    # Se l'utente preme 'L' (76), tenta il caricamento su RAM $2000 con LOAD ($FFD5)
+    if ch == 76:
+        err: byte = 0
+        err = kernal_load($2000, "LEVEL1", False)
+        print("ESITO LOAD: ")
+        println(err)
+
+    kernal_set_cursor(2, 13)
+    println("PREMI RUN/STOP PER USCIRE...")
+
+    # Loop non bloccante con test tasto RUN/STOP ($FFE1) e scansione GETIN ($FFE4)
+    key: byte = 0
+    while True:
+        if kernal_check_stop():
+            border_color(2)
+            kernal_set_cursor(2, 15)
+            println("STOP RILEVATO! USCITA.")
+            break
+
+        key = kernal_getin()
+        if key != 0:
+            kernal_print_char(key)
+
+        wait_frames(1)

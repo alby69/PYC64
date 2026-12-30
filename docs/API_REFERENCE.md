@@ -13,6 +13,7 @@ Complete reference for PYC64's TypeScript compiler API, HTTP REST endpoints, and
 | `runPipeline(src, options?)` | `engine.ts` | Full pipeline returning `EngineResult` (`.prg`, BASIC code, ACME `.asm`, listing, 1:1 `source_map`, labels, `.sym`, `external_imports`, metrics, diagnostics, optional 6502 simulation). |
 | `processSdkRequest(payload)` | `engine.ts` | Processes JSON SDK/LLM/Engine compile requests and returns the structured JSON response. |
 | `createC64GameEnginePreset(syms?)` | `c64EngineBridge.ts` | Builds the 43-routine `EngineManifest` (core `engine_api_*` + extended Level-3 modules) and ZP/RAM reservation map. |
+| `emitKernalCall` / `KERNAL_ROUTINES` | `kernalApi.ts` | Maps `kernal_*` built-in functions to optimal 6502 register loads and `JSR` calls to C64 KERNAL ROM vectors (`$FFBA–$FFF0`). |
 | `convertPngToC64Sprite` / `convertTiledMapToRle` / `convertMelodyToSidData` | `assetPipeline.ts` | Converts PNG/grid sprites (64B), Tiled JSON/matrices (RLE), and note sequences (PAL SID triplets) into `.c64` arrays and ACME `!byte` blocks. |
 
 ---
@@ -55,7 +56,17 @@ Workspace file management for `.c64` and `.asm` source buffers.
 - `poke(addr, val)` / `poke16(addr, val)` — Writes 8-bit / 16-bit value to memory.
 - `peek(addr)` / `peek16(addr)` — Reads 8-bit / 16-bit value from memory.
 - `sei()` / `cli()` — Disables / enables CPU interrupts.
-- `kernal_chrout(ch)` / `kernal_chrin()` — Direct KERNAL I/O.
+
+### C64 KERNAL ROM Routines (`kernalApi.ts`)
+- `kernal_print_char(c)` / `kernal_chrout(c)` — Calls `CHROUT` (`$FFD2`, `A = char`).
+- `kernal_read_char()` / `kernal_chrin()` — Calls `CHRIN` (`$FFCF`, returns `A`).
+- `kernal_getin()` — Non-blocking keyboard scan via `GETIN` (`$FFE4`, returns `A`, `0` if empty).
+- `kernal_check_stop()` — Calls `STOP` (`$FFE1`, returns `1` if RUN/STOP pressed else `0`).
+- `kernal_set_cursor(x, y)` — Sets cursor via `PLOT` (`$FFF0` with `CLC`, `X = col`, `Y = row`).
+- `cx, cy = kernal_get_cursor()` — Reads cursor via `PLOT` (`$FFF0` with `SEC`, `X = col`, `Y = row`).
+- `kernal_setlfs(lfn, dev, sec)` — Calls `SETLFS` (`$FFBA`, `A = lfn`, `X = dev`, `Y = sec`).
+- `kernal_setnam(name)` / `kernal_setnam(ptr, len)` — Calls `SETNAM` (`$FFBD`, `A = len`, `X/Y = ptr`).
+- `kernal_load(addr, name, verify)` — Calls `SETNAM` (if filename provided) + `LOAD` (`$FFD5`, `A = 0/1`, `X/Y = addr`, returns `0` or KERNAL error code).
 
 ### Sprites, Raster & VIC-II
 - `sprite_enable(idx, on)` — Enables/disables sprite `0–7` (`$D015`).

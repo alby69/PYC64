@@ -62,6 +62,8 @@ export const C64PY_BUILTINS = new Set([
   'fadd', 'fsub', 'fmul', 'fdiv', 'fpow',
   'fp_int', 'fp_frac',
   'kernal_chrout', 'kernal_chrin',
+  'kernal_print_char', 'kernal_read_char', 'kernal_check_stop', 'kernal_getin',
+  'kernal_set_cursor', 'kernal_get_cursor', 'kernal_setlfs', 'kernal_setnam', 'kernal_load',
   'sei', 'cli',
   'enable_raster_irq', 'disable_raster_irq', 'ack_raster_irq',
   'next_raster', 'set_irq_vector', 'set_nmi_vector',
@@ -110,6 +112,9 @@ export const N = {
   },
   Assign(target: ASTNode, value: ASTNode, line = 0): ASTNode {
     return { k: 'Assign', target, value, line };
+  },
+  TupleAssign(targets: ASTNode[], value: ASTNode, line = 0): ASTNode {
+    return { k: 'TupleAssign', targets, value, line };
   },
   If(cond: ASTNode, then_: ASTNode, else_: ASTNode | null = null, line = 0): ASTNode {
     return { k: 'If', cond, then: then_, else: else_, line };

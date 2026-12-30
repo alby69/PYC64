@@ -619,6 +619,11 @@ export class C64Simulator {
   cursorCol = 0;
   cursorRow = 0;
   halted = false;
+  inputQueue: number[] = [];
+  stopPressed = false;
+  lastLfs: { lfn: number; dev: number; sec: number } | null = null;
+  lastFilename = '';
+  virtualFiles = new Map<string, Uint8Array>();
 
   constructor(prg?: Uint8Array | null, symbols?: Record<string, number>) {
     this.sim = new Sim6502();
@@ -655,6 +660,45 @@ export class C64Simulator {
     if (this.history.length > this.maxHistory) this.history.shift();
 
     // KERNAL Traps
+    if (pc === 0xffba) {
+      // SETLFS (A=lfn, X=dev, Y=sec)
+      if (this.history.length) this.history.pop();
+      this.lastLfs = { lfn: this.sim.a, dev: this.sim.x, sec: this.sim.y };
+      this.sim.mem[0xb8] = this.sim.a;
+      this.sim.mem[0xba] = this.sim.x;
+      this.sim.mem[0xb9] = this.sim.y;
+      this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
+      return true;
+    }
+
+    if (pc === 0xffbd) {
+      // SETNAM (A=len, X/Y=ptr)
+      if (this.history.length) this.history.pop();
+      const len = this.sim.a & 0xff;
+      const ptr = (this.sim.x & 0xff) | ((this.sim.y & 0xff) << 8);
+      let fname = '';
+      for (let i = 0; i < len; i++) {
+        fname += String.fromCharCode(this.sim.mem[(ptr + i) & 0xffff]);
+      }
+      this.lastFilename = fname;
+      this.sim.mem[0xb7] = len;
+      this.sim.mem[0xbb] = this.sim.x & 0xff;
+      this.sim.mem[0xbc] = this.sim.y & 0xff;
+      this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
+      return true;
+    }
+
+    if (pc === 0xffcf) {
+      // CHRIN
+      if (this.history.length) this.history.pop();
+      const nextCh = this.inputQueue.length > 0 ? this.inputQueue.shift()! : 0x0d;
+      this.sim.a = nextCh & 0xff;
+      this.sim.setZ(this.sim.a === 0);
+      this.sim.setN((this.sim.a & 0x80) !== 0);
+      this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
+      return true;
+    }
+
     if (pc === 0xffd2) {
       // CHROUT
       if (this.history.length) this.history.pop();
@@ -675,11 +719,48 @@ export class C64Simulator {
       return true;
     }
 
+    if (pc === 0xffd5) {
+      // LOAD (A=0 load / 1 verify, X/Y=start addr)
+      if (this.history.length) this.history.pop();
+      const verifyOnly = (this.sim.a & 0xff) !== 0;
+      const startAddr = (this.sim.x & 0xff) | ((this.sim.y & 0xff) << 8);
+      const data = this.virtualFiles.get(this.lastFilename);
+      if (data) {
+        if (!verifyOnly) {
+          this.sim.initMemory(startAddr, data);
+        }
+        const endAddr = (startAddr + data.length) & 0xffff;
+        this.sim.x = endAddr & 0xff;
+        this.sim.y = (endAddr >> 8) & 0xff;
+        this.sim.setC(false);
+        this.sim.a = 0;
+      } else {
+        this.sim.setC(true);
+        this.sim.a = 4; // FILE NOT FOUND
+      }
+      this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
+      return true;
+    }
+
+    if (pc === 0xffe1) {
+      // STOP
+      if (this.history.length) this.history.pop();
+      this.sim.setZ(this.stopPressed);
+      this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
+      return true;
+    }
+
     if (pc === 0xffe4) {
       // GETIN
       if (this.history.length) this.history.pop();
-      this.sim.a = 0;
-      this.sim.setZ(true);
+      if (this.inputQueue.length > 0) {
+        this.sim.a = this.inputQueue.shift()! & 0xff;
+        this.sim.setZ(this.sim.a === 0);
+        this.sim.setN((this.sim.a & 0x80) !== 0);
+      } else {
+        this.sim.a = 0;
+        this.sim.setZ(true);
+      }
       this.sim.pc = (this.sim.pullAddr() + 1) & 0xffff;
       return true;
     }

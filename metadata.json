@@ -1,0 +1,5 @@
+{
+  "name": "PYC64",
+  "description": "Python-to-C64 Cross-Compiler, 6502 Assembler & Simulator IDE",
+  "requestFramePermissions": []
+}

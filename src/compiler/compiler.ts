@@ -3,7 +3,7 @@ import { Parser, ParseError } from './parser';
 import { optimizeAst } from './optimizer';
 import { BASICGenerator } from './basicGen';
 import { PRGBuilder } from './prgBuilder';
-import { ASTNode, CompilerErrorItem, TYPE_SIZE } from './types';
+import { ASTNode, CompileOptions, CompilerErrorItem, TYPE_SIZE } from './types';
 
 export class CompileResult {
   tokens: any[] = [];
@@ -198,7 +198,10 @@ function buildReachability(ast: ASTNode): Record<string, Set<string>> {
   return reachable;
 }
 
-export function compileToPrg(src: string): { prg: Uint8Array | null; result: CompileResult } {
+export function compileToPrg(
+  src: string,
+  options: CompileOptions = {}
+): { prg: Uint8Array | null; result: CompileResult } {
   const result = compileSource(src);
   if (!result.success || result.lexErrors.length || result.parseErrors.length || !result.ast) {
     return { prg: null, result };
@@ -222,6 +225,11 @@ export function compileToPrg(src: string): { prg: Uint8Array | null; result: Com
   for (const f of ast.funcs || []) {
     scope.define(f.name, { type: f.ret || 'void', kind: 'func', params: f.params || [], line: f.line || 0 });
   }
+
+  const engineReservedZp = [
+    ...(options.reserved_zp || []),
+    ...(options.engine_manifest?.memory?.reserved_zp || []),
+  ];
 
   class SimplePlanner {
     globals: any[] = [];
@@ -253,6 +261,11 @@ export function compileToPrg(src: string): { prg: Uint8Array | null; result: Com
         blk.push(0x55, 0x56);
         for (let i = 0x57; i < 0x61; i++) blk.push(i);
         for (let i = 0x8b; i < 0x90; i++) blk.push(i);
+      }
+      for (const zpAddr of engineReservedZp) {
+        if (typeof zpAddr === 'number' && zpAddr >= 0 && zpAddr <= 0xff) {
+          blk.push(zpAddr & 0xff);
+        }
       }
       this.zpBlack = new Set(blk);
     }
@@ -420,7 +433,7 @@ export function compileToPrg(src: string): { prg: Uint8Array | null; result: Com
   }
 
   const planner = new SimplePlanner().plan();
-  const builder = new PRGBuilder(ast, planner, usesFloat, scope).build();
+  const builder = new PRGBuilder(ast, planner, usesFloat, scope, options).build();
   result.planner = planner;
   result.builder = builder;
 

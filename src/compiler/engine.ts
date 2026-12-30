@@ -1,5 +1,5 @@
 import { compileToPrg, analyzeAst } from './compiler';
-import { ListingEntry } from './types';
+import { CompileOptions, ExternalImportRecord, ListingEntry } from './types';
 import { C64Simulator, SimHistoryEntry } from '../sim/sim6502';
 
 export interface Diagnostic {
@@ -20,6 +20,7 @@ export interface EngineResult {
   listing: ListingEntry[];
   labels: Record<string, number>;
   symbols: string;
+  external_imports: ExternalImportRecord[];
   metrics: Record<string, any>;
   diagnostics: Diagnostic[];
   simulation_output: string;
@@ -47,7 +48,7 @@ export function hexDump(data: Uint8Array, addr = 0x0801, width = 16): HexLine[] 
   return lines;
 }
 
-export function runPipeline(source: string, options: Record<string, any> = {}): EngineResult {
+export function runPipeline(source: string, options: CompileOptions = {}): EngineResult {
   const res: EngineResult = {
     success: false,
     prg: null,
@@ -55,6 +56,7 @@ export function runPipeline(source: string, options: Record<string, any> = {}): 
     listing: [],
     labels: {},
     symbols: '',
+    external_imports: [],
     metrics: {},
     diagnostics: [],
     simulation_output: '',
@@ -62,7 +64,7 @@ export function runPipeline(source: string, options: Record<string, any> = {}): 
   };
 
   const start = performance.now();
-  const { prg: prgData, result } = compileToPrg(source);
+  const { prg: prgData, result } = compileToPrg(source, options);
   const end = performance.now();
   res.metrics.compile_time_ms = Math.round(end - start);
 
@@ -111,6 +113,39 @@ export function runPipeline(source: string, options: Record<string, any> = {}): 
     const builder = result.builder;
     if (builder) {
       res.listing = builder.e.listing;
+      res.external_imports = builder.externalImports || [];
+      res.metrics.prg_end_addr = builder.prgEndAddr;
+      res.metrics.external_imports_count = res.external_imports.length;
+      res.metrics.unresolved_imports_count = res.external_imports.filter(
+        (imp) => imp.status === 'unresolved'
+      ).length;
+
+      const engineRamStart =
+        options.engine_ram_start ??
+        options.engine_manifest?.memory?.engine_ram_start ??
+        (options.engine_manifest ? 0xc000 : undefined);
+
+      if (typeof engineRamStart === 'number' && builder.prgEndAddr >= engineRamStart) {
+        const endHex = `$${(builder.prgEndAddr & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
+        const engHex = `$${(engineRamStart & 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
+        res.diagnostics.push({
+          severity: 'warning',
+          source: 'memory-map',
+          message: `Compiled binary reaches ${endHex}, overlapping reserved C64GameEngine RAM at ${engHex}.`,
+        });
+      }
+
+      for (const imp of res.external_imports) {
+        if (imp.status === 'unresolved') {
+          const siteHex = `$${imp.callSiteAddr.toString(16).toUpperCase().padStart(4, '0')}`;
+          res.diagnostics.push({
+            severity: 'warning',
+            source: 'linker',
+            message: `External routine '${imp.symbol}' at ${siteHex} is unresolved and requires static linking with C64GameEngine.`,
+          });
+        }
+      }
+
       const absLabels: Record<string, number> = {};
       for (const [k, offset] of Object.entries(builder.e.labels)) {
         absLabels[k] = (builder.e.base + offset) & 0xffff;
@@ -212,6 +247,9 @@ export function processSdkRequest(requestPayload: string | Record<string, any>) 
     response.artifacts.basic_code = engineRes.basic_code;
     if (engineRes.symbols) response.artifacts.symbols = engineRes.symbols;
     if (engineRes.simulation_output) response.artifacts.simulation_output = engineRes.simulation_output;
+    if (engineRes.external_imports.length > 0) {
+      response.artifacts.external_imports = engineRes.external_imports;
+    }
   }
 
   return response;

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0",
+  "description": "Shared memory reservation contract between PYC64 compiler and C64GameEngine ASM runtime",
+  "pyc64": {
+    "prg_load_addr": 2049,
+    "prg_load_hex": "$0801",
+    "code_start_addr": 2061,
+    "code_start_hex": "$080D",
+    "zp_pool_start": 2,
+    "zp_pool_end": 139,
+    "scratch_zp": [251, 252, 253, 254]
+  },
+  "engine_defaults": {
+    "engine_ram_start": 49152,
+    "engine_ram_start_hex": "$C000",
+    "engine_ram_end": 53247,
+    "engine_ram_end_hex": "$CFFF",
+    "reserved_zp": [],
+    "abi": {
+      "byte_regs": ["A", "X", "Y"],
+      "word_zp_slots": ["FBFC", "FDFE"],
+      "note": "Caller-saved scratch ZP $FB-$FE; engine must preserve stack pointer."
+    }
+  }
+}

@@ -1,5 +1,13 @@
 import { CodeEmitter } from './codeEmitter';
-import { ASTNode, TYPE_SIZE, isFixedType, is32Type } from './types';
+import {
+  AbiSlot,
+  ASTNode,
+  CompileOptions,
+  ExternalImportRecord,
+  TYPE_SIZE,
+  isFixedType,
+  is32Type,
+} from './types';
 
 function encodeLatin1(str: string): number[] {
   const bytes: number[] = [];
@@ -14,15 +22,24 @@ export class CodeGenerator {
   planner: any;
   semScope: any;
   ast: ASTNode;
+  compileOptions: CompileOptions;
+  externalImports: ExternalImportRecord[] = [];
   loopStack: Array<{ start: string; end: string }> = [];
   curFunc: ASTNode | null = null;
   varMap: Record<string, any> = {};
 
-  constructor(emitter: CodeEmitter, planner: any, semScope: any, ast: ASTNode) {
+  constructor(
+    emitter: CodeEmitter,
+    planner: any,
+    semScope: any,
+    ast: ASTNode,
+    compileOptions: CompileOptions = {}
+  ) {
     this.e = emitter;
     this.planner = planner;
     this.semScope = semScope;
     this.ast = ast;
+    this.compileOptions = compileOptions;
     this.buildVarMap();
   }
 
@@ -791,10 +808,99 @@ export class CodeGenerator {
       return;
     }
 
+    if (name === 'asm_call' && args.length >= 1) {
+      const target = args[0];
+      const callArgs = args.slice(1);
+      if (target.k === 'Literal' && target.kind === 'str') {
+        this.emitExternalAbiCall(String(target.value), callArgs);
+      } else if (target.k === 'Literal' && typeof target.value === 'number') {
+        const addr = target.value & 0xffff;
+        this.emitAbiArgs(callArgs, ['A', 'X', 'Y']);
+        this.e.jsr(addr, `asm_call $${addr.toString(16).toUpperCase().padStart(4, '0')}`);
+      }
+      return;
+    }
+
+    // Engine routine declared in engine_manifest
+    const manifestRoutine = this.compileOptions.engine_manifest?.routines?.[name];
+    if (manifestRoutine) {
+      this.emitExternalAbiCall(name, args);
+      return;
+    }
+
     // User-defined function call
     const targetFunc = (this.ast.funcs || []).find((f: ASTNode) => f.name === name);
     if (targetFunc) {
       this.e.jsr(name, `call ${name}()`);
+    }
+  }
+
+  private emitAbiArgs(callArgs: ASTNode[], slots: AbiSlot[]): void {
+    const pairs: Array<{ arg: ASTNode; slot: AbiSlot }> = [];
+    for (let i = 0; i < callArgs.length && i < slots.length; i++) {
+      pairs.push({ arg: callArgs[i], slot: slots[i] });
+    }
+    const orderWeight = (slot: AbiSlot): number => {
+      if (slot === 'FBFC' || slot === 'FDFE' || slot === 'FB' || slot === 'FC' || slot === 'FD' || slot === 'FE') {
+        return 0;
+      }
+      if (slot === 'Y') return 1;
+      if (slot === 'X') return 2;
+      return 3; // 'A' evaluated last so X/Y/ZP setup does not clobber Accumulator
+    };
+    pairs.sort((a, b) => orderWeight(a.slot) - orderWeight(b.slot));
+
+    for (const { arg, slot } of pairs) {
+      if (slot === 'FBFC') this.emitWordToFbFc(arg);
+      else if (slot === 'FDFE') this.emitWordToFdFe(arg);
+      else if (slot === 'FB') {
+        this.emitExprToA(arg);
+        this.e.zp('STA', 0xfb, 'ABI $FB');
+      } else if (slot === 'FC') {
+        this.emitExprToA(arg);
+        this.e.zp('STA', 0xfc, 'ABI $FC');
+      } else if (slot === 'FD') {
+        this.emitExprToA(arg);
+        this.e.zp('STA', 0xfd, 'ABI $FD');
+      } else if (slot === 'FE') {
+        this.emitExprToA(arg);
+        this.e.zp('STA', 0xfe, 'ABI $FE');
+      } else if (slot === 'Y') {
+        this.emitExprToY(arg, 'ABI Y');
+      } else if (slot === 'X') {
+        this.emitExprToX(arg, 'ABI X');
+      } else {
+        this.emitExprToA(arg);
+      }
+    }
+  }
+
+  private emitExternalAbiCall(symbol: string, callArgs: ASTNode[]): void {
+    const routine = this.compileOptions.engine_manifest?.routines?.[symbol];
+    const slots: AbiSlot[] = routine?.params?.length ? routine.params : ['A', 'X', 'Y'];
+    this.emitAbiArgs(callArgs, slots);
+
+    const callSiteOffset = this.e.here();
+    const callSiteAddr = this.e.addr();
+    if (typeof routine?.addr === 'number') {
+      const addr = routine.addr & 0xffff;
+      this.externalImports.push({
+        symbol,
+        resolvedAddr: addr,
+        callSiteOffset,
+        callSiteAddr,
+        status: 'resolved',
+      });
+      this.e.jsr(addr, `engine ${symbol}`);
+    } else {
+      this.externalImports.push({
+        symbol,
+        resolvedAddr: null,
+        callSiteOffset,
+        callSiteAddr,
+        status: 'unresolved',
+      });
+      this.e.jsr(0x0000, `extern ${symbol} (link stub)`);
     }
   }
 

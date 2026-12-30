@@ -65,7 +65,7 @@ export const C64PY_BUILTINS = new Set([
   'sei', 'cli',
   'enable_raster_irq', 'disable_raster_irq', 'ack_raster_irq',
   'next_raster', 'set_irq_vector', 'set_nmi_vector',
-  'raster_sync', 'sys', 'jsr',
+  'raster_sync', 'sys', 'jsr', 'asm_call',
   'sprite_enable', 'sprite_pos', 'sprite_color', 'sprite_data',
   'sid_note', 'sid_freq', 'sid_vol', 'sid_waveform',
   'plot', 'draw_line', 'draw_box', 'fill_box',
@@ -269,4 +269,39 @@ export interface ListingEntry {
   isData?: boolean;
   isLabel?: boolean;
   labelName?: string;
+}
+
+export type AbiSlot = 'A' | 'X' | 'Y' | 'FB' | 'FC' | 'FD' | 'FE' | 'FBFC' | 'FDFE';
+
+export interface EngineRoutineSpec {
+  addr?: number;
+  params?: AbiSlot[];
+  description?: string;
+}
+
+export interface EngineManifest {
+  name?: string;
+  memory?: {
+    engine_ram_start?: number;
+    engine_ram_end?: number;
+    reserved_zp?: number[];
+  };
+  routines?: Record<string, EngineRoutineSpec>;
+}
+
+export interface ExternalImportRecord {
+  symbol: string;
+  resolvedAddr: number | null;
+  callSiteOffset: number;
+  callSiteAddr: number;
+  status: 'resolved' | 'unresolved';
+}
+
+export interface CompileOptions {
+  generate_symbols?: boolean;
+  simulate?: boolean;
+  sim_max_steps?: number;
+  reserved_zp?: number[];
+  engine_ram_start?: number;
+  engine_manifest?: EngineManifest;
 }

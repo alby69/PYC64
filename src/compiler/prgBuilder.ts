@@ -1,23 +1,33 @@
 import { CodeEmitter, PRG_LOAD_ADDR, PRG_CODE_OFFSET } from './codeEmitter';
 import { CodeGenerator } from './codeGen';
 import { runtimeLabelsAndBytes } from './runtime';
-import { ASTNode } from './types';
+import { ASTNode, CompileOptions, ExternalImportRecord } from './types';
 
 export class PRGBuilder {
   ast: ASTNode;
   planner: any;
   usesFloat: boolean;
   semScope: any;
+  compileOptions: CompileOptions;
+  externalImports: ExternalImportRecord[] = [];
+  prgEndAddr = PRG_CODE_OFFSET;
   STUB = [0x0b, 0x08, 0x00, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0x00, 0x00, 0x00];
   e = new CodeEmitter(PRG_CODE_OFFSET);
   fixupErrs: string[] = [];
   built = false;
 
-  constructor(ast: ASTNode, planner: any, usesFloat: boolean, semScope: any) {
+  constructor(
+    ast: ASTNode,
+    planner: any,
+    usesFloat: boolean,
+    semScope: any,
+    compileOptions: CompileOptions = {}
+  ) {
     this.ast = ast;
     this.planner = planner;
     this.usesFloat = usesFloat;
     this.semScope = semScope;
+    this.compileOptions = compileOptions;
   }
 
   build(): this {
@@ -27,6 +37,7 @@ export class PRGBuilder {
       this.emitRuntime();
       this.emitBss();
       this.fixupErrs = this.e.resolveFixups();
+      this.prgEndAddr = PRG_CODE_OFFSET + this.e.here();
       this.built = true;
     } catch (err: any) {
       this.fixupErrs.push(`Build error: ${err?.message || String(err)}`);
@@ -54,7 +65,13 @@ export class PRGBuilder {
   }
 
   private emitFuncBodies(): void {
-    const cg = new CodeGenerator(this.e, this.planner, this.semScope, this.ast);
+    const cg = new CodeGenerator(
+      this.e,
+      this.planner,
+      this.semScope,
+      this.ast,
+      this.compileOptions
+    );
     for (const f of this.ast.funcs || []) {
       const layout = this.planner.funcLayouts[f.name];
       const info = `ret=${f.ret || 'void'}  frame=${layout ? layout.frameBytes : 0}B`;
@@ -68,6 +85,7 @@ export class PRGBuilder {
         this.e.imp('RTS', '');
       }
     }
+    this.externalImports = cg.externalImports;
   }
 
   private needsRoutine(name: string): boolean {

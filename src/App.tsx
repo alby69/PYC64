@@ -579,7 +579,15 @@ export function App() {
               ) : (
                 diagnostics.map((d, idx) => (
                   <div key={idx} className="bg-[#0d1117] border border-[#30363d] rounded p-2">
-                    <div className="text-[#f85149] font-semibold">
+                    <div
+                      className={`font-semibold ${
+                        d.severity === 'error'
+                          ? 'text-[#f85149]'
+                          : d.severity === 'warning'
+                          ? 'text-[#d29922]'
+                          : 'text-[#58a6ff]'
+                      }`}
+                    >
                       [{d.source}]
                       {d.line ? ` Line ${d.line}:${d.column ?? 1}` : ''}: {d.message}
                     </div>

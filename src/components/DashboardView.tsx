@@ -68,6 +68,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ metrics, diagnosti
                 <span className="text-[#8b949e]">Uses Floats:</span>
                 <span>{metrics.usesFloat ? 'Yes' : 'No'}</span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-[#8b949e]">PRG End Address:</span>
+                <span>
+                  {typeof metrics.prg_end_addr === 'number'
+                    ? `$${metrics.prg_end_addr.toString(16).toUpperCase().padStart(4, '0')}`
+                    : '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#8b949e]">External Imports:</span>
+                <span>
+                  {metrics.external_imports_count ?? 0} ({metrics.unresolved_imports_count ?? 0}{' '}
+                  unresolved)
+                </span>
+              </div>
             </div>
           </div>
 

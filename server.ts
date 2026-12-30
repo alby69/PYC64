@@ -89,10 +89,22 @@ async function startServer() {
       listing: engineRes.listing,
       labels: engineRes.labels,
       symbols: engineRes.symbols,
+      external_imports: engineRes.external_imports,
       hex_lines: engineRes.prg ? hexDump(engineRes.prg) : [],
       metrics: engineRes.metrics,
       diagnostics: engineRes.diagnostics,
     });
+  });
+
+  // Shared memory map contract for C64GameEngine integration
+  app.get('/api/engine/memory-map', async (_req, res) => {
+    try {
+      const mapPath = path.join(__dirname, 'docs', 'engine_memory_map.json');
+      const raw = await fs.readFile(mapPath, 'utf-8');
+      res.type('application/json').send(raw);
+    } catch {
+      res.status(404).json({ error: 'Engine memory map contract not found' });
+    }
   });
 
   // Workspace file browser endpoints
